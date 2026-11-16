@@ -1,6 +1,6 @@
 # قائمة مهام الترحيل — Supabase → Django + PostgreSQL
 
-> **الحالة العامة:** التحليل مكتمل — التنفيذ لم يبدأ.
+> **الحالة العامة:** التحليل مكتمل — المرحلة 1 مكتملة، بانتظار مراجعة قبل Models.
 > **قاعدة:** لا تُعلَّم أي مهمة منجزة إلا بعد اختبارها فعلياً.
 > **الرموز:** `[ ]` لم تبدأ · `[~]` قيد التنفيذ · `[x]` منجزة ومختبرة · `[!]` محجوبة/تحتاج قرار.
 
@@ -8,14 +8,14 @@
 
 ## المرحلة 0 — النسخ الاحتياطي وخط الأساس
 
-- [ ] إنشاء نسخة كاملة من مجلد المشروع (ZIP) قبل أي تعديل.
-- [ ] `git init` محلي (اختياري) لعمل نقطة رجوع.
+- [x] إنشاء نسخة كاملة من مجلد المشروع (ZIP) قبل أي تعديل.
+- [x] `git init` محلي (اختياري) لعمل نقطة رجوع.
 - [ ] تصدير مخطط Supabase (`pg_dump --schema-only`).
 - [ ] تصدير بيانات Supabase (`pg_dump --data-only` أو SQL).
 - [ ] تصدير `auth.users` (id, email, encrypted_password, created_at, raw_user_meta_data) إن أمكن.
 - [ ] تسجيل أعداد السجلات المرجعية: profiles, companies, pallets, pieces, activity_logs.
 - [ ] التحقق من إمكانية استعادة النسخة في بيئة معزولة.
-- [ ] التوقيع على قرارات القسم 13 في `PROJECT_ANALYSIS.md`.
+- [x] التوقيع على قرارات القسم 13 في `PROJECT_ANALYSIS.md`.
 
 **معيار الإنجاز:** نسخة قابلة للاستعادة + أعداد مرجعية موثقة.
 
@@ -23,16 +23,24 @@
 
 ## المرحلة 1 — Scaffold الـ Backend
 
-- [ ] إنشاء `backend/` و`config/` و`apps/` و`common/`.
-- [ ] `requirements.txt` بإصدارات مثبتة (Django, DRF, SimpleJWT, Channels, channels-redis, psycopg, django-cors-headers, drf-spectacular, pytest-django).
-- [ ] إعداد `config/settings/base.py`, `dev.py`, `prod.py`.
-- [ ] إعداد `config/urls.py`, `config/asgi.py`, `config/wsgi.py`.
-- [ ] إعداد `common/` (permissions, pagination, exception handler, normalization).
-- [ ] إعداد `.env.example` جديد (DB, Redis, JWT, CORS, secrets).
-- [ ] إضافة `GET /api/health/`.
-- [ ] التحقق: `manage.py check`, `manage.py runserver`, `/api/health/` = 200.
+- [x] إنشاء `backend/` و`config/` و`apps/` و`common/`.
+- [x] `requirements.txt` بإصدارات مثبتة (Django, DRF, SimpleJWT, Channels, channels-redis, psycopg, django-cors-headers, drf-spectacular, pytest-django). أُضيف `requirements.lock.txt`.
+- [x] إعداد `config/settings/base.py`, `dev.py`, `prod.py`.
+- [x] إعداد `config/urls.py`, `config/asgi.py`, `config/wsgi.py`.
+- [x] إعداد `common/` (permissions, pagination, exception handler, normalization).
+- [x] إعداد `.env.example` جديد (DB, Redis, JWT, CORS, secrets).
+- [x] إضافة `GET /api/health/`.
+- [x] التحقق: `manage.py check`, `manage.py runserver`, `/api/health/` = 200.
 
 **معيار الإنجاز:** خادم يعمل محلياً وhealthcheck ناجح.
+
+**ملاحظات التنفيذ:**
+- Python 3.11.14 (النظام الافتراضي 3.9.6 لا يدعم Django 5.2).
+- Docker Desktop كان غير مستقر؛ استُخدم Colima.
+- PostgreSQL 17 على المنفذ `5434` لأن `5432` و`5433` محجوزان.
+- `10` اختبارات ناجحة (health + normalization + permissions).
+- لم يُشغّل `migrate` على قاعدة التطوير؛ 30 migrations غير مطبقة وهذا متوقع.
+- تم التحقق من `manage.py check` و`runserver` و`uvicorn` و`/api/health/`.
 
 ---
 
@@ -255,8 +263,8 @@
 ## المهام المحجوبة (تحتاج قرار/معلومة)
 
 - [!] **كلمات المرور:** بحاجة إلى تأكيد توفر `auth.users.encrypted_password` أو اعتماد إعادة التعيين الإجبارية.
-- [!] **بنية المجلدات:** نقل Next.js إلى `frontend/` أم الإبقاء في الجذر.
-- [!] **الاستضافة:** اختيار Oracle Always Free أو Vercel + Neon + Upstash أو VPS مدفوع.
+- [x] **بنية المجلدات:** تم اعتماد Next.js في الجذر + `backend/`.
+- [x] **الاستضافة:** تم اعتماد Oracle Always Free أولاً مع نسخ احتياطي خارجي وتوثيق القيود.
 - [!] **الترحيل الفعلي:** بحاجة إلى نسخة Supabase الاحتياطية قبل التنفيذ.
 - [!] **نطاق البريد:** عنوان المرسل/SMTP لاستعادة كلمة المرور (إن أردنا تفعيلها فعلياً).
 
@@ -267,4 +275,6 @@
 | التاريخ | المرحلة | الحالة | ملاحظات |
 |---|---|---|---|
 | 2026-11-17 | التحليل | ✅ مكتمل | `PROJECT_ANALYSIS.md` |
-| — | التنفيذ | ⏸️ بانتظار الاعتماد | لم يبدأ أي تعديل على الكود |
+| 2026-11-17 | Phase 0 | ✅ نسخة احتياطية + Git | `backups/werhuose-backup-20261117-012920.tar.gz` + commit `39215bb` |
+| 2026-11-17 | Phase 1 | ✅ Scaffold + اختبارات | Django 5.2.19، DRF 3.16.1، PostgreSQL 17 على 5434، 10 اختبارات ناجحة |
+| — | Phase 2 | ⏸️ بانتظار مراجعة | لن تبدأ قبل اعتماد نتائج Phase 1 |
