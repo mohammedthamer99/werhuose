@@ -1,0 +1,137 @@
+import { PAGE_SIZE } from "@/lib/constants";
+import { createClient } from "@/lib/supabase/server";
+import { normalizeArabic, todayISO } from "@/lib/utils";
+import type { Paginated, Piece } from "@/types/domain";
+import { companyNamesById } from "./companies.service";
+
+export type PieceFilters = {
+  q?: string;
+  companyId?: string | "all";
+  page?: number;
+  pageSize?: number;
+};
+
+export async function listPieces(
+  filters: PieceFilters = {},
+): Promise<Paginated<Piece>> {
+  const supabase = await createClient();
+  const page = Math.max(1, filters.page ?? 1);
+  const pageSize = filters.pageSize ?? PAGE_SIZE;
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  let query = supabase.from("pieces").select("*", { count: "exact" });
+
+  const rawTerm = (filters.q ?? "").trim();
+  if (rawTerm) {
+    const safe = rawTerm.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
+    const normalized = normalizeArabic(safe);
+    query = query.or(
+      `search_text.ilike.%${normalized}%,storage_location.ilike.%${safe}%`,
+    );
+  }
+
+  if (filters.companyId && filters.companyId !== "all") {
+    query = query.eq("company_id", filters.companyId);
+  }
+
+  const { data, error, count } = await query
+    .order("updated_at", { ascending: false })
+    .range(from, to);
+
+  if (error) throw error;
+  const names = await companyNamesById();
+  const rows: Piece[] = (data ?? []).map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
+
+  const total = count ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  if (total > 0 && page > pageCount) {
+    return listPieces({ ...filters, page: pageCount, pageSize });
+  }
+  return {
+    rows,
+    total,
+    page,
+    pageSize,
+    pageCount,
+  };
+}
+
+export async function listAllPieces(): Promise<Piece[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("pieces")
+    .select("*")
+    .order("item_name", { ascending: true });
+
+  if (error) throw error;
+  const names = await companyNamesById();
+  return (data ?? []).map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
+}
+
+export async function getExpiringPieces(limit = 5): Promise<Piece[]> {
+  const supabase = await createClient();
+  const today = todayISO();
+  const date = new Date(`${today}T00:00:00`);
+  date.setDate(date.getDate() + 30);
+  const limitDate = date.toISOString().slice(0, 10);
+
+  const { data, error } = await supabase
+    .from("pieces")
+    .select("*")
+    .not("expiry_date", "is", null)
+    .lte("expiry_date", limitDate)
+    .order("expiry_date", { ascending: true })
+    .limit(limit);
+
+  if (error) throw error;
+  const names = await companyNamesById();
+  return (data ?? []).map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
+}
+
+export async function findPalletMatches(input: {
+  itemName: string;
+  batchCode?: string | null;
+  companyName?: string | null;
+}) {
+  const supabase = await createClient();
+  const batch = (input.batchCode ?? "").trim();
+  const item = (input.itemName ?? "").trim();
+  if (!batch && !item) return [];
+
+  let query = supabase
+    .from("pallets")
+    .select(
+      "id, location_code, item_name, batch_code, quantity, status, company_id",
+    )
+    .limit(20);
+
+  if (batch) {
+    query = query.ilike("batch_code", batch);
+  } else {
+    query = query.ilike("item_name", item);
+  }
+
+  if (input.companyName?.trim()) {
+    const { data: company } = await supabase
+      .from("companies")
+      .select("id")
+      .ilike("name", input.companyName.trim())
+      .limit(1)
+      .maybeSingle();
+    if (company) query = query.eq("company_id", company.id);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return data ?? [];
+}
