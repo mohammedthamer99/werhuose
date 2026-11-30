@@ -10,41 +10,34 @@ export type ReportFile = {
   csv: string;
 };
 
+export type ReportRow = (string | number | null)[];
+
 function todayStamp(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export async function buildInventoryReport(): Promise<ReportFile> {
+export async function buildInventoryRows(): Promise<ReportRow[]> {
   const pallets = await listAllPallets();
-  const rows: (string | number | null)[][] = [
+  return [
     [
-      "الموقع",
-      "الصف",
-      "الموقع رقم",
-      "الدور",
-      "الشركة",
-      "المادة",
-      "الكود",
+      "اسم المادة",
+      "الباج نمر",
       "الكمية",
       "الحالة",
       "تاريخ الانتهاء",
-      "آخر تحديث",
     ],
     ...pallets.map((pallet) => [
-      pallet.location_code,
-      pallet.row_code,
-      pallet.position_number,
-      pallet.level_number,
-      pallet.company_name ?? "",
       pallet.item_name,
       pallet.batch_code ?? "",
       pallet.quantity ?? "",
       STATUS_LABELS[pallet.status] ?? pallet.status,
       pallet.expiry_date ?? "",
-      formatDateTime(pallet.updated_at),
     ]),
   ];
+}
 
+export async function buildInventoryReport(): Promise<ReportFile> {
+  const rows = await buildInventoryRows();
   return {
     filename: `inventory-${todayStamp()}.csv`,
     csv: toCsv(rows),
