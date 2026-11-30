@@ -18,17 +18,6 @@ const optionalNonNegativeNumber = z.preprocess(
     .nullable(),
 );
 
-const optionalGtin = z.preprocess(
-  (value) => {
-    if (value === "" || value === null || value === undefined) return null;
-    return String(value).trim();
-  },
-  z
-    .string()
-    .regex(/^\d{8,14}$/, "الباركود يجب أن يكون من 8 إلى 14 رقماً")
-    .nullable(),
-);
-
 const optionalDate = z.preprocess(
   (value) => (value === "" || value === null || value === undefined ? null : value),
   z
@@ -57,7 +46,6 @@ export const palletSchema = z
       .min(1, "اسم المادة مطلوب")
       .max(200, "اسم المادة طويل جداً"),
     batch_code: z.string().trim().max(100, "كود المادة طويل جداً").optional(),
-    gtin: optionalGtin,
     quantity: optionalNonNegativeNumber,
     status: z.enum(["normal", "hold", "ret"], { message: "حالة المادة غير صحيحة" }),
     expiry_date: optionalDate,

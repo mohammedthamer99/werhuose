@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/layout/login-form";
 import { Logo } from "@/components/layout/logo";
+import { SetupNotice } from "@/components/layout/setup-notice";
 import { getSessionUser } from "@/lib/auth";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 
 export const metadata: Metadata = {
   title: "تسجيل الدخول",
@@ -27,17 +29,9 @@ const features = [
   },
 ];
 
-export default async function LoginPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ next?: string; reset?: string }>;
-}) {
+export default async function LoginPage() {
   const user = await getSessionUser();
   if (user) redirect("/dashboard");
-
-  const params = await searchParams;
-  const nextPath = typeof params.next === "string" ? params.next : undefined;
-  const resetSucceeded = params.reset === "1";
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
@@ -97,7 +91,13 @@ export default async function LoginPage({
             </p>
           </div>
 
-          <LoginForm next={nextPath} resetSucceeded={resetSucceeded} />
+          {!isSupabaseConfigured() ? (
+            <div className="space-y-4">
+              <SetupNotice />
+            </div>
+          ) : (
+            <LoginForm />
+          )}
         </div>
       </div>
     </div>

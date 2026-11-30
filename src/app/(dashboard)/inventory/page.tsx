@@ -3,11 +3,9 @@ import { Suspense } from "react";
 import { InventoryFilters } from "@/components/inventory/inventory-filters";
 import { InventoryTable } from "@/components/inventory/inventory-table";
 import { AddPalletButton } from "@/components/pallets/add-pallet-button";
-import { ExcelExportButton } from "@/components/reports/excel-export-button";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { getActionUser } from "@/lib/auth";
 import {
   firstParam,
   pageParam,
@@ -49,7 +47,7 @@ export default async function InventoryPage({
   const sort = pick(firstParam(params, "sort"), SORTS, "location_asc");
   const page = pageParam(params);
 
-  const [result, companies, user] = await Promise.all([
+  const [result, companies] = await Promise.all([
     listPallets({
       q,
       status,
@@ -59,7 +57,6 @@ export default async function InventoryPage({
       page,
     }),
     listCompanies(),
-    getActionUser(),
   ]);
 
   return (
@@ -68,10 +65,7 @@ export default async function InventoryPage({
         title="المخزون"
         description="جميع الباليتات ومواقعها وكمياتها في مكان واحد."
         actions={
-          <>
-            {user?.role === "admin" ? <ExcelExportButton /> : null}
-            <AddPalletButton companies={companies.map((item) => item.name)} />
-          </>
+          <AddPalletButton companies={companies.map((item) => item.name)} />
         }
       />
 

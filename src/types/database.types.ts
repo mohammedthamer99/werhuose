@@ -46,7 +46,6 @@ export type PalletRow = {
   company_id: string | null;
   item_name: string;
   batch_code: string | null;
-  gtin: string | null;
   quantity: number | null;
   status: PalletStatus;
   expiry_date: string | null;
@@ -64,7 +63,6 @@ export type PieceRow = {
   company_id: string | null;
   item_name: string;
   batch_code: string | null;
-  gtin: string | null;
   quantity: number | null;
   storage_location: string | null;
   expiry_date: string | null;
@@ -141,7 +139,6 @@ export type Database = {
           company_id?: string | null;
           item_name: string;
           batch_code?: string | null;
-          gtin?: string | null;
           quantity?: number | null;
           status?: PalletStatus;
           expiry_date?: string | null;
@@ -159,7 +156,6 @@ export type Database = {
           company_id?: string | null;
           item_name?: string;
           batch_code?: string | null;
-          gtin?: string | null;
           quantity?: number | null;
           status?: PalletStatus;
           expiry_date?: string | null;
@@ -176,7 +172,6 @@ export type Database = {
           company_id?: string | null;
           item_name: string;
           batch_code?: string | null;
-          gtin?: string | null;
           quantity?: number | null;
           storage_location?: string | null;
           expiry_date?: string | null;
@@ -191,7 +186,6 @@ export type Database = {
           company_id?: string | null;
           item_name?: string;
           batch_code?: string | null;
-          gtin?: string | null;
           quantity?: number | null;
           storage_location?: string | null;
           expiry_date?: string | null;

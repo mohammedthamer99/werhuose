@@ -1,6 +1,6 @@
 # قائمة مهام الترحيل — Supabase → Django + PostgreSQL
 
-> **الحالة العامة:** التحليل مكتمل — المرحلة 1 مكتملة، والمرحلة 2 مكتملة محلياً، والمرحلة 3 قيد التنفيذ ومحجوبة بانتظار تصدير Supabase حقيقي.
+> **الحالة العامة:** التحليل مكتمل — التنفيذ لم يبدأ.
 > **قاعدة:** لا تُعلَّم أي مهمة منجزة إلا بعد اختبارها فعلياً.
 > **الرموز:** `[ ]` لم تبدأ · `[~]` قيد التنفيذ · `[x]` منجزة ومختبرة · `[!]` محجوبة/تحتاج قرار.
 
@@ -8,14 +8,14 @@
 
 ## المرحلة 0 — النسخ الاحتياطي وخط الأساس
 
-- [x] إنشاء نسخة كاملة من مجلد المشروع (ZIP) قبل أي تعديل.
-- [x] `git init` محلي (اختياري) لعمل نقطة رجوع.
+- [ ] إنشاء نسخة كاملة من مجلد المشروع (ZIP) قبل أي تعديل.
+- [ ] `git init` محلي (اختياري) لعمل نقطة رجوع.
 - [ ] تصدير مخطط Supabase (`pg_dump --schema-only`).
 - [ ] تصدير بيانات Supabase (`pg_dump --data-only` أو SQL).
 - [ ] تصدير `auth.users` (id, email, encrypted_password, created_at, raw_user_meta_data) إن أمكن.
 - [ ] تسجيل أعداد السجلات المرجعية: profiles, companies, pallets, pieces, activity_logs.
 - [ ] التحقق من إمكانية استعادة النسخة في بيئة معزولة.
-- [x] التوقيع على قرارات القسم 13 في `PROJECT_ANALYSIS.md`.
+- [ ] التوقيع على قرارات القسم 13 في `PROJECT_ANALYSIS.md`.
 
 **معيار الإنجاز:** نسخة قابلة للاستعادة + أعداد مرجعية موثقة.
 
@@ -23,86 +23,56 @@
 
 ## المرحلة 1 — Scaffold الـ Backend
 
-- [x] إنشاء `backend/` و`config/` و`apps/` و`common/`.
-- [x] `requirements.txt` بإصدارات مثبتة (Django, DRF, SimpleJWT, Channels, channels-redis, psycopg, django-cors-headers, drf-spectacular, pytest-django). أُضيف `requirements.lock.txt`.
-- [x] إعداد `config/settings/base.py`, `dev.py`, `prod.py`.
-- [x] إعداد `config/urls.py`, `config/asgi.py`, `config/wsgi.py`.
-- [x] إعداد `common/` (permissions, pagination, exception handler, normalization).
-- [x] إعداد `.env.example` جديد (DB, Redis, JWT, CORS, secrets).
-- [x] إضافة `GET /api/health/`.
-- [x] التحقق: `manage.py check`, `manage.py runserver`, `/api/health/` = 200.
+- [ ] إنشاء `backend/` و`config/` و`apps/` و`common/`.
+- [ ] `requirements.txt` بإصدارات مثبتة (Django, DRF, SimpleJWT, Channels, channels-redis, psycopg, django-cors-headers, drf-spectacular, pytest-django).
+- [ ] إعداد `config/settings/base.py`, `dev.py`, `prod.py`.
+- [ ] إعداد `config/urls.py`, `config/asgi.py`, `config/wsgi.py`.
+- [ ] إعداد `common/` (permissions, pagination, exception handler, normalization).
+- [ ] إعداد `.env.example` جديد (DB, Redis, JWT, CORS, secrets).
+- [ ] إضافة `GET /api/health/`.
+- [ ] التحقق: `manage.py check`, `manage.py runserver`, `/api/health/` = 200.
 
 **معيار الإنجاز:** خادم يعمل محلياً وhealthcheck ناجح.
-
-**ملاحظات التنفيذ:**
-- Python 3.11.14 (النظام الافتراضي 3.9.6 لا يدعم Django 5.2).
-- Docker Desktop كان غير مستقر؛ استُخدم Colima.
-- PostgreSQL 17 على المنفذ `5434` لأن `5432` و`5433` محجوزان.
-- `10` اختبارات ناجحة (health + normalization + permissions).
-- نُفّذ `migrate` لاحقاً في المرحلة 2 بعد إنشاء النماذج.
-- تم التحقق من `manage.py check` و`runserver` و`uvicorn` و`/api/health/`.
 
 ---
 
 ## المرحلة 2 — Models + Migrations
 
-- [x] `accounts.User` (UUID PK, email unique, password, flags, timestamps) + `accounts.Profile` منفصل (full_name, role) بعلاقة OneToOne ونفس UUID.
-- [x] `Company` (UUID, name, timestamps, unique lower(trim(name))).
-- [x] `Pallet` (كل الحقول + القيود + الفهارس).
-- [x] `Piece` (كل الحقول + القيود + الفهارس).
-- [x] `ActivityLog` (كل الحقول + الفهارس).
-- [x] enums (`user_role`, `pallet_status`) بشكل متوافق: `TextChoices` + CheckConstraints بدلاً من PostgreSQL enum.
-- [x] `location_code` كـ GeneratedField.
-- [x] `search_text` كـ GeneratedField + دالة `ar_normalize`.
-- [x] تفعيل `pg_trgm` وفهارس GIN.
-- [x] قيود `pallets_row_check`, `pallets_position_check`, `pallets_level_check`.
-- [x] قيود `pallets_location_unique`, `pallets_location_code_unique`.
-- [x] العلاقات: companies→pallets/pieces RESTRICT، activity SET NULL، created_by/updated_by SET NULL.
-- [x] `legacy_key` unique where not null (UNIQUE يسمح بتكرار NULL).
-- [x] إنشاء migrations وتشغيلها على قاعدة فارغة.
-- [x] مقارنة المخطط الناتج مع `supabase/schema.sql` (أسماء/أنواع/قيود/فهارس).
-- [x] اختبارات النماذج والقيود والأعمدة المولّدة والفهارس والعلاقات.
+- [ ] `accounts.User` (UUID PK, email unique, password, full_name, role, flags, timestamps).
+- [ ] `Company` (UUID, name, timestamps, unique lower(trim(name))).
+- [ ] `Pallet` (كل الحقول + القيود + الفهارس).
+- [ ] `Piece` (كل الحقول + القيود + الفهارس).
+- [ ] `ActivityLog` (كل الحقول + الفهارس).
+- [ ] enums (`user_role`, `pallet_status`) بشكل متوافق.
+- [ ] `location_code` كـ GeneratedField أو RunSQL.
+- [ ] `search_text` كـ GeneratedField + دالة `ar_normalize`.
+- [ ] تفعيل `pg_trgm` وفهارس GIN.
+- [ ] قيود `pallets_row_check`, `pallets_position_check`, `pallets_level_check`.
+- [ ] قيود `pallets_location_unique`, `pallets_location_code_unique`.
+- [ ] العلاقات: companies→pallets/pieces RESTRICT، activity SET NULL، created_by/updated_by SET NULL.
+- [ ] `legacy_key` unique where not null.
+- [ ] إنشاء migrations وتشغيلها على قاعدة فارغة.
+- [ ] مقارنة المخطط الناتج مع `supabase/schema.sql` (أسماء/أنواع/قيود/فهارس).
 
 **معيار الإنجاز:** مخطط مطابق وظيفياً + migrations نظيفة.
-
-**ملاحظات التنفيذ:**
-- `apps/accounts/migrations/0001_initial.py` و`apps/warehouse/migrations/0001_initial.py` أُنشئتا وطُبقتا بنجاح.
-- `makemigrations --check --dry-run` = `No changes detected`.
-- `pytest` = `34 passed` (منها 24 اختباراً جديداً للنماذج).
-- الفروق المقصودة عن Supabase: لا توجد PostgreSQL enums (استُخدم `varchar` + check)، لا توجد triggers لـ `updated_at` أو سجل الحركات، لا توجد RLS، ولا default `auth.uid()` لحقلي `created_by`/`updated_by`. هذه مسؤولية طبقة الخدمات/Middleware في المراحل التالية.
-- `created_at`/`updated_at` يستخدمان `statement_timestamp()` في PostgreSQL بدلاً من `now()`؛ الفرق طفيف، و`updated_at` يُحدَّث حالياً عبر ORM (`auto_now`).
-- دالة `ar_normalize` وفهارس `pg_trgm` موجودة ومختبرة. `pgcrypto` غير مطلوب على PostgreSQL 17 لأن `gen_random_uuid()` مدمجة.
 
 ---
 
 ## المرحلة 3 — استيراد البيانات
 
-- [x] Management command لاستيراد النسخة القديمة (JSON) مع منطق `legacy.ts` — الأداة تدعم JSON v2 وتصدير الجداول، ولا تستورد `legacy.ts` مباشرة.
-- [~] مسار Dump/CSV → staging → JSON — أُضيف `export_staging_json`، لكنه لم يُجرَّب على Dump حقيقي بعد.
-- [x] استيراد المستخدمين مع الحفاظ على UUIDs والبريد — نُفّذ على `fixtures/legacy_sample.json`.
-- [x] استيراد companies ثم pallets/pieces ثم activity_logs — نُفّذ على Sample Dataset بالترتيب الآمن.
-- [x] الحفاظ على `created_at`, `updated_at`, `legacy_key`, `metadata` — متحقق على Sample Dataset.
-- [x] تعطيل تسجيل الحركات أثناء الاستيراد — تم فصل إشارة إنشاء `Profile`؛ لا توجد triggers للحركات في القاعدة الجديدة.
-- [x] التحقق من الأعداد قبل/بعد — الأعداد متطابقة على Sample Dataset.
-- [x] التحقق من Foreign Keys اليتيمة (يجب صفر) — صفر على Sample Dataset.
-- [x] مقارنة عينات عشوائية (10+ سجلات لكل جدول) — تمت مقارنة كل السجلات المستوردة، وليس عينات فقط.
-- [x] اختبار تطبيع البحث العربي — يعمل على نصوص عربية تجريبية، والأعمدة المولّدة بلا اختلافات.
-- [x] توثيق أي سجل لم يُستورد وسببه — `DATA_MIGRATION_REPORT.md` يوضح 0 مرفوض.
-- [x] التحقق من توافق bcrypt — `$2a$`, `$2b$`, `$2y$` مدعومة ومختبرة محلياً دون تغيير أي hash.
+- [ ] Management command لاستيراد النسخة القديمة (JSON) مع منطق `legacy.ts`.
+- [ ] Management command لاستيراد dump/CSV من Supabase.
+- [ ] استيراد المستخدمين مع الحفاظ على UUIDs والبريد.
+- [ ] استيراد companies ثم pallets/pieces ثم activity_logs.
+- [ ] الحفاظ على `created_at`, `updated_at`, `legacy_key`, `metadata`.
+- [ ] تعطيل تسجيل الحركات أثناء الاستيراد.
+- [ ] التحقق من الأعداد قبل/بعد.
+- [ ] التحقق من Foreign Keys اليتيمة (يجب صفر).
+- [ ] مقارنة عينات عشوائية (10+ سجلات لكل جدول).
+- [ ] اختبار تطبيع البحث العربي على بيانات حقيقية.
+- [ ] توثيق أي سجل لم يُستورد وسببه.
 
-**ملاحظات التنفيذ:**
-- أُضيف `backend/apps/warehouse/importing.py` وأمر `import_legacy_data` مع `--source`, `--users`, `--commit`, `--report`؛ الوضع الافتراضي Dry run.
-- الأداة ترفض التشغيل على قاعدة غير محلية، وترفض قاعدة هدف غير فارغة، وتستورد داخل transaction واحدة مع تراجع كامل عند فشل التحقق.
-- نُفّذ Dry run ثم استيراد فعلي إلى قاعدة التطوير المحلية الفارغة باستخدام `fixtures/legacy_sample.json`: 3 users، 3 Profiles، 2 companies، 4 pallets، 4 pieces، 8 activity_logs.
-- تم اختبار importer وstaging وbcrypt وrollback وإعادة الاستيراد؛ المجموع الكلي الآن `51 passed`.
-- أُضيف `User.role` كخاصية قراءة فقط تعكس `profile.role`، وأُضيف دعم التحقق من bcrypt raw في `User.check_password`.
-- أُضيف `PHASE3_EXPORT_SCHEMA.md` يحدد Schema التصدير والحقول الإلزامية والاختيارية ومسار Dump → Staging → JSON.
-- أُضيف `export_staging_json` للقراءة فقط من staging محلي، مع رفض أي مضيف غير محلي ورفض قاعدة الهدف.
-- `DATA_MIGRATION_REPORT.md` أُنشئ بنتيجة PASS، ويوضح أن البيانات تجريبية وليست تصديراً حقيقياً من Supabase.
-- لم يُنفّذ استيراد إنتاجي حقيقي؛ لا توجد بيانات Supabase محلية صالحة.
-- `bcrypt` أُضيف إلى المتطلبات؛ لا تُعدَّل كلمات المرور أو الـ hashes.
-
-**معيار الإنجاز (Sample):** أعداد متطابقة + صفر FK يتيم + صفر اختلافات + تراجع كامل عند الفشل + رفض قاعدة غير فارغة. تحقق.
+**معيار الإنجاز:** أعداد متطابقة + صفر FK يتيم + عينات مطابقة.
 
 ---
 
@@ -115,7 +85,7 @@
 - [ ] `GET /api/auth/me/`.
 - [ ] `POST /api/auth/password/change/`.
 - [ ] `POST /api/auth/password/reset/` + confirm (حسب الحاجة).
-- [~] دعم bcrypt raw من Supabase مضاف في `User.check_password`؛ يلزم اختبار login endpoint في هذه المرحلة.
+- [ ] hasher مخصص لـ bcrypt Supabase (إن توفرت hashes) أو خطة إعادة تعيين.
 - [ ] Rate limiting على login/reset.
 - [ ] Permissions: IsAuthenticated / IsAdmin.
 - [ ] Django Admin: users, companies, pallets, pieces, logs + بحث/تصفية/علاقات.
@@ -285,8 +255,8 @@
 ## المهام المحجوبة (تحتاج قرار/معلومة)
 
 - [!] **كلمات المرور:** بحاجة إلى تأكيد توفر `auth.users.encrypted_password` أو اعتماد إعادة التعيين الإجبارية.
-- [x] **بنية المجلدات:** تم اعتماد Next.js في الجذر + `backend/`.
-- [x] **الاستضافة:** تم اعتماد Oracle Always Free أولاً مع نسخ احتياطي خارجي وتوثيق القيود.
+- [!] **بنية المجلدات:** نقل Next.js إلى `frontend/` أم الإبقاء في الجذر.
+- [!] **الاستضافة:** اختيار Oracle Always Free أو Vercel + Neon + Upstash أو VPS مدفوع.
 - [!] **الترحيل الفعلي:** بحاجة إلى نسخة Supabase الاحتياطية قبل التنفيذ.
 - [!] **نطاق البريد:** عنوان المرسل/SMTP لاستعادة كلمة المرور (إن أردنا تفعيلها فعلياً).
 
@@ -297,6 +267,4 @@
 | التاريخ | المرحلة | الحالة | ملاحظات |
 |---|---|---|---|
 | 2026-11-17 | التحليل | ✅ مكتمل | `PROJECT_ANALYSIS.md` |
-| 2026-11-17 | Phase 0 | ✅ نسخة احتياطية + Git | `backups/werhuose-backup-20261117-012920.tar.gz` + commit `39215bb` |
-| 2026-11-17 | Phase 1 | ✅ Scaffold + اختبارات | Django 5.2.19، DRF 3.16.1، PostgreSQL 17 على 5434، 10 اختبارات ناجحة |
-| — | Phase 2 | ⏸️ بانتظار مراجعة | لن تبدأ قبل اعتماد نتائج Phase 1 |
+| — | التنفيذ | ⏸️ بانتظار الاعتماد | لم يبدأ أي تعديل على الكود |

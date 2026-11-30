@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, ScanLine } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -20,42 +20,18 @@ export function AddPalletButton({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [startWithScanner, setStartWithScanner] = useState(false);
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant={variant}
-          onClick={() => {
-            setStartWithScanner(false);
-            setOpen(true);
-          }}
-        >
-          <Plus className="size-4" />
-          {label}
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            setStartWithScanner(true);
-            setOpen(true);
-          }}
-        >
-          <ScanLine className="size-4" />
-          مسح دواء
-        </Button>
-      </div>
+      <Button variant={variant} onClick={() => setOpen(true)}>
+        <Plus className="size-4" />
+        {label}
+      </Button>
       <PalletFormDialog
         open={open}
-        onClose={() => {
-          setOpen(false);
-          setStartWithScanner(false);
-        }}
-        key={startWithScanner ? "scanner" : "manual"}
+        onClose={() => setOpen(false)}
         companies={companies}
         defaultLocation={defaultLocation}
-        startWithScanner={startWithScanner}
         onSaved={() => router.refresh()}
       />
     </>

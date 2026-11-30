@@ -1,7 +1,6 @@
 "use client";
 
 import { Eye, EyeOff, Loader2, LockKeyhole, Mail } from "lucide-react";
-import Link from "next/link";
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { loginAction, type LoginState } from "@/app/actions/auth";
@@ -18,13 +17,7 @@ function SubmitButton() {
   );
 }
 
-export function LoginForm({
-  next,
-  resetSucceeded = false,
-}: {
-  next?: string;
-  resetSucceeded?: boolean;
-}) {
+export function LoginForm() {
   const [state, formAction] = useActionState<LoginState, FormData>(
     loginAction,
     {},
@@ -33,17 +26,6 @@ export function LoginForm({
 
   return (
     <form action={formAction} className="space-y-4">
-      {next ? <input type="hidden" name="next" value={next} /> : null}
-
-      {resetSucceeded ? (
-        <div
-          role="status"
-          className="rounded-xl border border-success/25 bg-success-soft px-3 py-2.5 text-xs font-medium leading-5 text-success"
-        >
-          تم تعيين كلمة المرور بنجاح. سجّل الدخول بكلمة المرور الجديدة.
-        </div>
-      ) : null}
-
       <div>
         <Label htmlFor="email">البريد الإلكتروني</Label>
         <div className="relative">
@@ -97,15 +79,6 @@ export function LoginForm({
       ) : null}
 
       <SubmitButton />
-
-      <div className="text-center">
-        <Link
-          href="/reset-password"
-          className="text-[11px] font-semibold text-brand hover:underline"
-        >
-          نسيت كلمة المرور؟
-        </Link>
-      </div>
 
       <p className="text-center text-[11px] leading-5 text-muted">
         لا يوجد تسجيل ذاتي. يتم إنشاء الحسابات من قِبل مدير النظام فقط.

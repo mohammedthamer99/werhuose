@@ -2,6 +2,7 @@
 
 import { getActionUser } from "@/lib/auth";
 import type { MigrationPreview } from "@/lib/migration/legacy";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
 import {
   buildDatabaseBackup,
   importLegacyBackup,
@@ -53,6 +54,9 @@ export async function importMigrationAction(
   if (!text.trim()) return { ok: false, message: "الملف فارغ" };
   if (text.length > MAX_FILE_SIZE) {
     return { ok: false, message: "حجم الملف أكبر من الحد المسموح (15MB)" };
+  }
+  if (!isSupabaseConfigured()) {
+    return { ok: false, message: "إعدادات Supabase غير مكتملة" };
   }
 
   try {

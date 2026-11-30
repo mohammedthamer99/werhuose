@@ -1,8 +1,9 @@
 "use server";
 
-import { warehouseRequest } from "@/lib/api/warehouse";
 import { getActionUser } from "@/lib/auth";
 import { revalidateCompanies } from "@/lib/revalidate";
+import { createClient } from "@/lib/supabase/server";
+import { formatDbError } from "@/lib/utils";
 import {
   companySchema,
   companyUpdateSchema,
@@ -24,25 +25,23 @@ export async function createCompanyAction(
     };
   }
 
-  const result = await warehouseRequest<{ id: string }>("/api/companies/", {
-    method: "POST",
-    body: { name: parsed.data.name },
-  });
-
-  if (!result.ok) {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("companies")
+      .insert({ name: parsed.data.name })
+      .select("id")
+      .single();
+    if (error) throw error;
+    revalidateCompanies();
     return {
-      ok: false,
-      message: result.message,
-      fieldErrors: result.fieldErrors,
+      ok: true,
+      message: "تمت إضافة الشركة",
+      data: { id: data.id },
     };
+  } catch (error) {
+    return { ok: false, message: formatDbError(error, "تعذر إضافة الشركة") };
   }
-
-  revalidateCompanies();
-  return {
-    ok: true,
-    message: "تمت إضافة الشركة",
-    data: { id: result.data.id },
-  };
 }
 
 export async function updateCompanyAction(
@@ -62,21 +61,18 @@ export async function updateCompanyAction(
     };
   }
 
-  const result = await warehouseRequest(`/api/companies/${parsed.data.id}/`, {
-    method: "PATCH",
-    body: { name: parsed.data.name },
-  });
-
-  if (!result.ok) {
-    return {
-      ok: false,
-      message: result.message,
-      fieldErrors: result.fieldErrors,
-    };
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from("companies")
+      .update({ name: parsed.data.name })
+      .eq("id", parsed.data.id);
+    if (error) throw error;
+    revalidateCompanies();
+    return { ok: true, message: "تم تعديل اسم الشركة" };
+  } catch (error) {
+    return { ok: false, message: formatDbError(error, "تعذر تعديل الشركة") };
   }
-
-  revalidateCompanies();
-  return { ok: true, message: "تم تعديل اسم الشركة" };
 }
 
 export async function deleteCompanyAction(id: string): Promise<ActionResult> {
@@ -86,14 +82,34 @@ export async function deleteCompanyAction(id: string): Promise<ActionResult> {
     return { ok: false, message: "حذف الشركات متاح للمدير فقط" };
   }
 
-  const result = await warehouseRequest(`/api/companies/${id}/`, {
-    method: "DELETE",
-  });
+  try {
+    const supabase = await createClient();
+    const [pallets, pieces] = await Promise.all([
+      supabase
+        .from("pallets")
+        .select("id", { count: "exact", head: true })
+        .eq("company_id", id),
+      supabase
+        .from("pieces")
+        .select("id", { count: "exact", head: true })
+        .eq("company_id", id),
+    ]);
+    if (pallets.error) throw pallets.error;
+    if (pieces.error) throw pieces.error;
 
-  if (!result.ok) {
-    return { ok: false, message: result.message };
+    const linked = (pallets.count ?? 0) + (pieces.count ?? 0);
+    if (linked > 0) {
+      return {
+        ok: false,
+        message: `لا يمكن حذف الشركة لارتباطها بـ ${linked} سجل. أعد ربط السجلات أولاً.`,
+      };
+    }
+
+    const { error } = await supabase.from("companies").delete().eq("id", id);
+    if (error) throw error;
+    revalidateCompanies();
+    return { ok: true, message: "تم حذف الشركة" };
+  } catch (error) {
+    return { ok: false, message: formatDbError(error, "تعذر حذف الشركة") };
   }
-
-  revalidateCompanies();
-  return { ok: true, message: "تم حذف الشركة" };
 }

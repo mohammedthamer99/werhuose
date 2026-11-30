@@ -33,11 +33,9 @@ const emptyForm: CreateForm = {
 export function UsersManager({
   users,
   currentUserId,
-  csrfToken,
 }: {
   users: Profile[];
   currentUserId: string;
-  csrfToken: string;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -57,7 +55,7 @@ export function UsersManager({
   const handleCreate = async () => {
     setFormError(null);
     setCreating(true);
-    const result = await createUserAction({ ...form, csrfToken });
+    const result = await createUserAction(form);
     setCreating(false);
     if (!result.ok) {
       setFormError(result.message);
@@ -71,11 +69,7 @@ export function UsersManager({
 
   const changeRole = async (profile: Profile, role: UserRole) => {
     setPendingId(profile.id);
-    const result = await updateUserRoleAction({
-      id: profile.id,
-      role,
-      csrfToken,
-    });
+    const result = await updateUserRoleAction({ id: profile.id, role });
     setPendingId(null);
     if (!result.ok) {
       toast({ title: "تعذر التحديث", description: result.message, variant: "error" });
@@ -88,7 +82,7 @@ export function UsersManager({
   const handleDelete = async () => {
     if (!deleting) return;
     setDeleteLoading(true);
-    const result = await deleteUserAction(deleting.id, csrfToken);
+    const result = await deleteUserAction(deleting.id);
     setDeleteLoading(false);
     if (!result.ok) {
       toast({ title: "تعذر الحذف", description: result.message, variant: "error" });
