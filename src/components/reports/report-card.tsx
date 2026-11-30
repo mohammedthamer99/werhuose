@@ -1,8 +1,16 @@
 "use client";
 
-import { Download, Loader2 } from "lucide-react";
-import { useState } from "react";
+import {
+  Boxes,
+  Building2,
+  CalendarClock,
+  Download,
+  History,
+  Loader2,
+  Package,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useState } from "react";
 import { exportReportAction } from "@/app/actions/reports";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -10,19 +18,26 @@ import { downloadCsv } from "@/lib/download";
 
 type ReportKind = "inventory" | "pieces" | "activity" | "companies" | "expiring";
 
+const ICONS: Record<ReportKind, LucideIcon> = {
+  inventory: Boxes,
+  pieces: Package,
+  activity: History,
+  companies: Building2,
+  expiring: CalendarClock,
+};
+
 export function ReportCard({
   kind,
   title,
   description,
-  icon: Icon,
 }: {
   kind: ReportKind;
   title: string;
   description: string;
-  icon: LucideIcon;
 }) {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
+  const Icon = ICONS[kind];
 
   const handleExport = async () => {
     setLoading(true);

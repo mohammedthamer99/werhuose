@@ -1,4 +1,5 @@
 import { ACTION_LABELS, STATUS_LABELS } from "@/types/domain";
+import { warehouseFile, type DownloadedFile } from "@/lib/api/warehouse";
 import { formatDate, formatDateTime, toCsv } from "@/lib/utils";
 import { listAllActivityForExport } from "./activity-log.service";
 import { listCompaniesWithUsage } from "./companies.service";
@@ -9,6 +10,12 @@ export type ReportFile = {
   filename: string;
   csv: string;
 };
+
+export type ExcelFile = DownloadedFile;
+
+export async function fetchInventoryExcel(): Promise<ExcelFile> {
+  return warehouseFile("/api/reports/inventory/excel/");
+}
 
 function todayStamp(): string {
   return new Date().toISOString().slice(0, 10);

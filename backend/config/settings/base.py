@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "corsheaders",
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
@@ -58,6 +59,7 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "common.middleware.TrustedOriginMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -123,6 +125,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+AUTH_USER_MODEL = "accounts.User"
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 CORS_ALLOWED_ORIGINS = env_list(
@@ -155,6 +159,13 @@ REST_FRAMEWORK = {
         "anon": "60/min",
         "user": "600/min",
         "login": "10/min",
+        "refresh": "30/min",
+        "logout": "30/min",
+        "password_change": "10/hour",
+        "password_reset": "5/hour",
+        "password_reset_confirm": "10/hour",
+        "logout_all": "20/hour",
+        "admin_users": "120/min",
     },
 }
 
@@ -175,8 +186,15 @@ SPECTACULAR_SETTINGS = {
 }
 
 FRONTEND_URL = env("FRONTEND_URL", "http://localhost:3000")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "no-reply@mustawadi.local")
+PASSWORD_RESET_TIMEOUT = env_int("PASSWORD_RESET_TIMEOUT", 3600)
 WS_TICKET_TTL_SECONDS = env_int("WS_TICKET_TTL_SECONDS", 60)
 REDIS_URL = env("REDIS_URL", "redis://127.0.0.1:6379/0")
+
+# Smart Medicine Scanner
+SCANNER_MAX_IMAGE_BYTES = env_int("SCANNER_MAX_IMAGE_BYTES", 8 * 1024 * 1024)
+TESSERACT_CMD = env("TESSERACT_CMD", "")
+TESSERACT_LANGS = env("TESSERACT_LANGS", "ara+eng")
 
 LOG_LEVEL = env("DJANGO_LOG_LEVEL", "INFO")
 LOGGING = {

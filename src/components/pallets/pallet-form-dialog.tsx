@@ -1,9 +1,10 @@
 "use client";
 
-import { Loader2, MapPin } from "lucide-react";
-import { useEffect } from "react";
+import { Loader2, MapPin, ScanLine } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { savePalletAction } from "@/app/actions/pallets";
+import { MedicineScannerDialog } from "@/components/scanner/medicine-scanner-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
@@ -15,6 +16,7 @@ import {
 } from "@/lib/locations";
 import { palletSchema } from "@/lib/validations/pallet";
 import type { Pallet } from "@/types/domain";
+import type { ScannerResult } from "@/types/scanner";
 import type { PalletStatus } from "@/types/database.types";
 
 export type PalletFormValues = {
@@ -24,6 +26,7 @@ export type PalletFormValues = {
   company_name: string;
   item_name: string;
   batch_code: string;
+  gtin: string;
   quantity: string;
   status: PalletStatus;
   expiry_date: string;
@@ -41,6 +44,7 @@ export function PalletFormDialog({
   companies,
   initial,
   defaultLocation,
+  startWithScanner = false,
   onSaved,
 }: {
   open: boolean;
@@ -48,14 +52,19 @@ export function PalletFormDialog({
   companies: string[];
   initial?: Pallet | null;
   defaultLocation?: PalletLocationDefault;
+  startWithScanner?: boolean;
   onSaved?: (warning?: string | null) => void;
 }) {
   const { toast } = useToast();
+  const [scannerOpen, setScannerOpen] = useState(
+    startWithScanner && !initial,
+  );
   const {
     register,
     handleSubmit,
     reset,
     getValues,
+    setValue,
     control,
     setError,
     clearErrors,
@@ -68,6 +77,7 @@ export function PalletFormDialog({
       company_name: "",
       item_name: "",
       batch_code: "",
+      gtin: "",
       quantity: "",
       status: "normal",
       expiry_date: "",
@@ -92,6 +102,7 @@ export function PalletFormDialog({
       company_name: initial?.company_name ?? "",
       item_name: initial?.item_name ?? "",
       batch_code: initial?.batch_code ?? "",
+      gtin: initial?.gtin ?? "",
       quantity:
         initial?.quantity === null || initial?.quantity === undefined
           ? ""
@@ -100,6 +111,7 @@ export function PalletFormDialog({
       expiry_date: initial?.expiry_date ?? "",
     });
   }, [open, initial, defaultLocation, reset, clearErrors]);
+
 
   useEffect(() => {
     const values = getValues();
@@ -110,6 +122,29 @@ export function PalletFormDialog({
       );
     }
   }, [maxLevel, reset, getValues]);
+
+  const applyScan = (scan: ScannerResult) => {
+    const fields: [keyof PalletFormValues, string | null][] = [
+      ["item_name", scan.medicine_name.value],
+      ["batch_code", scan.batch_code.value],
+      ["expiry_date", scan.expiry_date.value],
+      ["gtin", scan.gtin.value],
+      ["company_name", scan.catalog?.company_name ?? null],
+    ];
+    let filled = 0;
+    for (const [field, value] of fields) {
+      if (!value) continue;
+      setValue(field, value, { shouldValidate: true, shouldDirty: true });
+      filled += 1;
+    }
+    if (filled > 0) {
+      toast({
+        title: "تمت تعبئة بيانات الدواء",
+        description: "راجع الحقول وعدّل ما يلزم قبل الحفظ.",
+        variant: "info",
+      });
+    }
+  };
 
   const onSubmit = handleSubmit(async (values) => {
     const parsed = palletSchema.safeParse(values);
@@ -145,6 +180,11 @@ export function PalletFormDialog({
     onClose();
   });
 
+  const closeDialog = () => {
+    setScannerOpen(false);
+    onClose();
+  };
+
   const pendingLocation = buildLocation(
     row,
     Math.min(54, Math.max(1, position)),
@@ -154,8 +194,9 @@ export function PalletFormDialog({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={closeDialog}
       title={isEdit ? "تعديل الباليت" : "إضافة باليت"}
+      closeOnEscape={!scannerOpen}
       description={
         isEdit
           ? "عدّل بيانات المادة. لتغيير الموقع استخدم إجراء النقل."
@@ -164,7 +205,7 @@ export function PalletFormDialog({
       size="lg"
       footer={
         <>
-          <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
+          <Button variant="outline" onClick={closeDialog} disabled={isSubmitting}>
             إلغاء
           </Button>
           <Button onClick={onSubmit} disabled={isSubmitting}>
@@ -175,6 +216,25 @@ export function PalletFormDialog({
       }
     >
       <form onSubmit={onSubmit} className="space-y-4">
+        {!isEdit ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-brand/40 bg-brand-soft/40 px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-ink">تعبئة تلقائية من العلبة</p>
+              <p className="text-[11px] leading-5 text-muted">
+                امسح الباركود أو نص العلبة لاستخراج الاسم والباتش وتاريخ الانتهاء.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setScannerOpen(true)}
+            >
+              <ScanLine className="size-4" />
+              مسح بالكاميرا
+            </Button>
+          </div>
+        ) : null}
+
         <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-elevated/60 px-3 py-2.5">
           <div className="flex items-center gap-2 text-xs text-muted">
             <MapPin className="size-4 text-brand" />
@@ -256,6 +316,18 @@ export function PalletFormDialog({
             <Input dir="ltr" placeholder="BATCH-001" {...register("batch_code")} />
           </Field>
           <Field
+            label="الباركود (GTIN)"
+            hint="اختياري، يُملأ تلقائياً عند المسح"
+            error={errors.gtin?.message}
+          >
+            <Input
+              dir="ltr"
+              inputMode="numeric"
+              placeholder="8 إلى 14 رقماً"
+              {...register("gtin")}
+            />
+          </Field>
+          <Field
             label="الكمية"
             hint="اختيارية، لكن لا يمكن أن تكون سالبة"
             error={errors.quantity?.message}
@@ -284,6 +356,13 @@ export function PalletFormDialog({
           </p>
         ) : null}
       </form>
+
+      <MedicineScannerDialog
+        key={scannerOpen ? "scanner-open" : "scanner-closed"}
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onApply={applyScan}
+      />
     </Dialog>
   );
 }

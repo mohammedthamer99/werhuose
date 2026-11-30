@@ -1,68 +1,121 @@
-import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { refreshWithDjango } from "@/lib/api/auth";
+import {
+  accessCookieOptions,
+  csrfCookieOptions,
+  generateCsrfToken,
+  isAccessTokenExpired,
+  refreshCookieOptions,
+  SESSION_COOKIE_NAMES,
+  type SessionTokens,
+} from "@/lib/session";
+
+const PUBLIC_PATHS = new Set(["/login", "/reset-password"]);
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function isTrustedOrigin(request: NextRequest): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+
+  const allowedHosts = new Set<string>([request.nextUrl.host]);
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) {
+    try {
+      allowedHosts.add(new URL(appUrl).host);
+    } catch {
+      // Ignore malformed APP_URL; the request host is still enforced.
+    }
+  }
+
+  try {
+    return allowedHosts.has(new URL(origin).host);
+  } catch {
+    return false;
+  }
+}
+
+function loginRedirect(request: NextRequest, clearCookies: boolean) {
+  const url = request.nextUrl.clone();
+  const originalPath = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+  url.pathname = "/login";
+  url.search = "";
+  if (request.nextUrl.pathname !== "/") {
+    url.searchParams.set("next", originalPath);
+  }
+
+  const response = NextResponse.redirect(url);
+  if (clearCookies) {
+    response.cookies.delete(SESSION_COOKIE_NAMES.access);
+    response.cookies.delete(SESSION_COOKIE_NAMES.refresh);
+    response.cookies.delete(SESSION_COOKIE_NAMES.csrf);
+  }
+  return response;
+}
+
+function nextWithTokens(
+  request: NextRequest,
+  tokens: SessionTokens,
+  csrfToken?: string,
+) {
+  request.cookies.set(SESSION_COOKIE_NAMES.access, tokens.access);
+  request.cookies.set(SESSION_COOKIE_NAMES.refresh, tokens.refresh);
+
+  const response = NextResponse.next({ request });
+  response.cookies.set(
+    SESSION_COOKIE_NAMES.access,
+    tokens.access,
+    accessCookieOptions,
+  );
+  response.cookies.set(
+    SESSION_COOKIE_NAMES.refresh,
+    tokens.refresh,
+    refreshCookieOptions,
+  );
+  if (csrfToken) {
+    response.cookies.set(
+      SESSION_COOKIE_NAMES.csrf,
+      csrfToken,
+      csrfCookieOptions,
+    );
+  }
+  return response;
+}
 
 export async function proxy(request: NextRequest) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!SAFE_METHODS.has(request.method.toUpperCase()) && !isTrustedOrigin(request)) {
+    return new NextResponse("طلب غير موثوق المصدر.", { status: 403 });
+  }
 
-  if (!url || !anonKey) {
+  const { pathname } = request.nextUrl;
+  if (PUBLIC_PATHS.has(pathname)) {
     return NextResponse.next();
   }
 
-  let response = NextResponse.next({ request });
+  const accessToken = request.cookies.get(SESSION_COOKIE_NAMES.access)?.value;
+  const refreshToken = request.cookies.get(SESSION_COOKIE_NAMES.refresh)?.value;
 
-  const supabase = createServerClient(url, anonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value }) => {
-          request.cookies.set(name, value);
-        });
-        response = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) => {
-          response.cookies.set(name, value, options);
-        });
-      },
-    },
-  });
-
-  let user = null;
-  try {
-    const result = await supabase.auth.getUser();
-    user = result.data.user;
-  } catch {
-    // Network/auth failure: let the page handle the session.
+  if (!accessToken && !refreshToken) {
+    return loginRedirect(request, false);
   }
 
-  const pathname = request.nextUrl.pathname;
-  const isLogin = pathname === "/login";
-
-  if (!user && !isLogin) {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/login";
-    if (pathname !== "/") {
-      redirectUrl.searchParams.set("next", pathname);
-    }
-    const redirectResponse = NextResponse.redirect(redirectUrl);
-    response.cookies.getAll().forEach((cookie) => {
-      redirectResponse.cookies.set(cookie);
-    });
-    return redirectResponse;
+  if (accessToken && !isAccessTokenExpired(accessToken)) {
+    return NextResponse.next();
   }
 
-  if (user && isLogin) {
-    const redirectResponse = NextResponse.redirect(
-      new URL("/dashboard", request.url),
-    );
-    response.cookies.getAll().forEach((cookie) => {
-      redirectResponse.cookies.set(cookie);
-    });
-    return redirectResponse;
+  if (!refreshToken) {
+    return loginRedirect(request, true);
   }
 
-  return response;
+  const refreshed = await refreshWithDjango(refreshToken);
+  if (!refreshed.ok) {
+    return loginRedirect(request, true);
+  }
+
+  const csrfToken =
+    request.cookies.get(SESSION_COOKIE_NAMES.csrf)?.value ??
+    generateCsrfToken();
+
+  return nextWithTokens(request, refreshed.data, csrfToken);
 }
 
 export const config = {

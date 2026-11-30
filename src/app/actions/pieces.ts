@@ -1,17 +1,15 @@
 "use server";
 
 import { z } from "zod";
+import { warehouseRequest } from "@/lib/api/warehouse";
 import { getActionUser } from "@/lib/auth";
 import { revalidatePieces } from "@/lib/revalidate";
-import { createClient } from "@/lib/supabase/server";
-import { formatDbError } from "@/lib/utils";
 import { pieceSchema } from "@/lib/validations/piece";
 import type { ActionResult } from "@/types/domain";
 import {
   findPalletMatches,
   listAllPieces,
 } from "@/services/pieces.service";
-import { resolveCompanyId } from "@/services/companies.service";
 
 async function palletWarning(input: {
   itemName: string;
@@ -42,68 +40,30 @@ export async function savePieceAction(
     };
   }
 
-  try {
-    const supabase = await createClient();
-    const input = parsed.data;
-    const companyId = await resolveCompanyId(supabase, input.company_name);
+  const result = id
+    ? await warehouseRequest<{ id: string; warning: string | null }>(
+        `/api/pieces/${id}/`,
+        { method: "PATCH", body: parsed.data },
+      )
+    : await warehouseRequest<{ id: string; warning: string | null }>(
+        "/api/pieces/",
+        { method: "POST", body: parsed.data },
+      );
 
-    let savedId = id ?? "";
-    if (id) {
-      const { data, error } = await supabase
-        .from("pieces")
-        .update({
-          company_id: companyId,
-          item_name: input.item_name,
-          batch_code: input.batch_code || null,
-          quantity: input.quantity,
-          storage_location: input.storage_location || null,
-          expiry_date: input.expiry_date || null,
-          updated_by: user.id,
-        })
-        .eq("id", id)
-        .select("id")
-        .single();
-      if (error) throw error;
-      savedId = data.id;
-    } else {
-      const { data, error } = await supabase
-        .from("pieces")
-        .insert({
-          company_id: companyId,
-          item_name: input.item_name,
-          batch_code: input.batch_code || null,
-          quantity: input.quantity,
-          storage_location: input.storage_location || null,
-          expiry_date: input.expiry_date || null,
-          created_by: user.id,
-          updated_by: user.id,
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
-      savedId = data.id;
-    }
-
-    let warning: string | null = null;
-    try {
-      warning = await palletWarning({
-        itemName: input.item_name,
-        batchCode: input.batch_code,
-        companyName: input.company_name,
-      });
-    } catch {
-      // The piece is already saved; the duplicate hint is best-effort.
-    }
-
-    revalidatePieces();
+  if (!result.ok) {
     return {
-      ok: true,
-      message: id ? "تم تحديث بيانات القطعة" : "تمت إضافة القطعة",
-      data: { warning, id: savedId },
+      ok: false,
+      message: result.message,
+      fieldErrors: result.fieldErrors,
     };
-  } catch (error) {
-    return { ok: false, message: formatDbError(error, "تعذر حفظ القطعة") };
   }
+
+  revalidatePieces();
+  return {
+    ok: true,
+    message: id ? "تم تحديث بيانات القطعة" : "تمت إضافة القطعة",
+    data: { warning: result.data.warning, id: result.data.id },
+  };
 }
 
 export async function deletePieceAction(id: string): Promise<ActionResult> {
@@ -116,15 +76,16 @@ export async function deletePieceAction(id: string): Promise<ActionResult> {
   const parsed = z.string().uuid().safeParse(id);
   if (!parsed.success) return { ok: false, message: "معرف القطعة غير صحيح" };
 
-  try {
-    const supabase = await createClient();
-    const { error } = await supabase.from("pieces").delete().eq("id", id);
-    if (error) throw error;
-    revalidatePieces();
-    return { ok: true, message: "تم حذف القطعة" };
-  } catch (error) {
-    return { ok: false, message: formatDbError(error, "تعذر حذف القطعة") };
+  const result = await warehouseRequest(`/api/pieces/${id}/`, {
+    method: "DELETE",
+  });
+
+  if (!result.ok) {
+    return { ok: false, message: result.message };
   }
+
+  revalidatePieces();
+  return { ok: true, message: "تم حذف القطعة" };
 }
 
 export async function checkPiecePalletWarning(input: {

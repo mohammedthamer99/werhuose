@@ -15,6 +15,7 @@ export function Dialog({
   children,
   footer,
   size = "md",
+  closeOnEscape = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -23,6 +24,7 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg";
+  closeOnEscape?: boolean;
 }) {
   const mounted = useMounted();
   const titleId = useId();
@@ -30,7 +32,7 @@ export function Dialog({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && closeOnEscape) onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     const previous = document.body.style.overflow;
@@ -39,7 +41,7 @@ export function Dialog({
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previous;
     };
-  }, [open, onClose]);
+  }, [open, onClose, closeOnEscape]);
 
   if (!mounted || !open) return null;
 

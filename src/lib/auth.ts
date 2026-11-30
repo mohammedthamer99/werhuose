@@ -1,36 +1,34 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { SessionUser } from "@/types/domain";
-import { createClient } from "./supabase/server";
-import { isSupabaseConfigured } from "./supabase/env";
+import { fetchMe } from "./api/auth";
+import { SESSION_COOKIE_NAMES } from "./session";
+
+export async function getAccessToken(): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get(SESSION_COOKIE_NAMES.access)?.value ?? null;
+}
+
+export async function getRefreshToken(): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get(SESSION_COOKIE_NAMES.refresh)?.value ?? null;
+}
 
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
-  if (!isSupabaseConfigured()) return null;
+  const accessToken = await getAccessToken();
+  if (!accessToken) return null;
 
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+  const user = await fetchMe(accessToken);
+  if (!user || !user.is_active) return null;
 
-    if (!user) return null;
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("full_name, role")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    const email = user.email ?? "";
-    return {
-      id: user.id,
-      email,
-      full_name: profile?.full_name || email.split("@")[0] || "مستخدم",
-      role: profile?.role === "admin" ? "admin" : "employee",
-    };
-  } catch {
-    return null;
-  }
+  const email = user.email ?? "";
+  return {
+    id: user.id,
+    email,
+    full_name: user.full_name || email.split("@")[0] || "مستخدم",
+    role: user.role === "admin" ? "admin" : "employee",
+  };
 });
 
 export async function requireUser(): Promise<SessionUser> {

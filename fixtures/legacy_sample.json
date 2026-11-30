@@ -1,0 +1,394 @@
+{
+  "version": 2,
+  "source": "legacy-sample",
+  "data_kind": "sample",
+  "exported_at": "2026-11-20T08:00:00+00:00",
+  "users": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "email": "admin@mustawadi.local",
+      "encrypted_password": "$2b$10$nR0IGkpicSIzeLMLBONVQ.KRzphtKMz0BFqZysYqxSCxzhz/dDmem",
+      "is_active": true,
+      "is_staff": true,
+      "is_superuser": true,
+      "last_sign_in_at": "2026-01-05T09:14:00+00:00",
+      "created_at": "2026-01-01T08:00:00+00:00",
+      "updated_at": "2026-01-05T09:15:00+00:00",
+      "raw_user_meta_data": {
+        "full_name": "أحمد المدير"
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "email": "employee1@mustawadi.local",
+      "encrypted_password": "$2b$10$1PmRUAz1A.p5fBjv1EOf1eXRZd9G8wVsaSyOMQimdq3Tj/Y6NfzBS",
+      "is_active": true,
+      "is_staff": false,
+      "is_superuser": false,
+      "last_sign_in_at": null,
+      "created_at": "2026-01-02T08:30:00+00:00",
+      "updated_at": "2026-01-06T10:00:00+00:00",
+      "raw_user_meta_data": {
+        "full_name": "سارة الموظفة"
+      }
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000003",
+      "email": "employee2@mustawadi.local",
+      "encrypted_password": "$2b$10$m32P9PmEcCrpKDiIG5bUtOJa8rzpZpTrtDZl5SXtIomUZBdEwVSg.",
+      "is_active": true,
+      "is_staff": false,
+      "is_superuser": false,
+      "last_sign_in_at": null,
+      "created_at": "2026-01-03T09:00:00+00:00",
+      "updated_at": "2026-01-07T11:00:00+00:00",
+      "raw_user_meta_data": {
+        "full_name": "خالد الموظف"
+      }
+    }
+  ],
+  "profiles": [
+    {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "full_name": "أحمد المدير",
+      "role": "admin",
+      "created_at": "2026-01-01T08:01:00+00:00",
+      "updated_at": "2026-01-05T09:15:00+00:00"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000002",
+      "full_name": "سارة الموظفة",
+      "role": "employee",
+      "created_at": "2026-01-02T08:31:00+00:00",
+      "updated_at": "2026-01-06T10:00:00+00:00"
+    },
+    {
+      "id": "a0000000-0000-4000-8000-000000000003",
+      "full_name": "خالد الموظف",
+      "role": "employee",
+      "created_at": "2026-01-03T09:01:00+00:00",
+      "updated_at": "2026-01-07T11:00:00+00:00"
+    }
+  ],
+  "companies": [
+    {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "name": "شركة النور للأدوية",
+      "created_at": "2026-01-04T07:00:00+00:00",
+      "updated_at": "2026-01-10T07:00:00+00:00"
+    },
+    {
+      "id": "b0000000-0000-4000-8000-000000000002",
+      "name": "مؤسسة الشفاء الطبية",
+      "created_at": "2026-01-05T07:30:00+00:00",
+      "updated_at": "2026-01-11T07:30:00+00:00"
+    }
+  ],
+  "pallets": [
+    {
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "row_code": "A",
+      "position_number": 1,
+      "level_number": 1,
+      "location_code": "A-01-01",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "item_name": "باراسيتامول 500 ملغ",
+      "batch_code": "P500-A",
+      "quantity": "120.00",
+      "status": "normal",
+      "expiry_date": "2027-03-31",
+      "legacy_key": "SAMPLE-PALLET-001",
+      "metadata": {
+        "note": "استلام أولي",
+        "temperature": "ambient"
+      },
+      "search_text": "باراسيتامول 500 ملغ P500-A",
+      "created_at": "2026-01-11T08:00:00+00:00",
+      "updated_at": "2026-01-19T08:00:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000001",
+      "updated_by": "a0000000-0000-4000-8000-000000000002"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000002",
+      "row_code": "B",
+      "position_number": 12,
+      "level_number": 3,
+      "location_code": "B-12-03",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "item_name": "أموكسيسيلين 250 ملغ",
+      "batch_code": "AMX-250",
+      "quantity": "48.50",
+      "status": "hold",
+      "expiry_date": "2026-12-31",
+      "legacy_key": "SAMPLE-PALLET-002",
+      "metadata": {
+        "note": "بانتظار مراجعة الجودة"
+      },
+      "search_text": "اموكسيسيلين 250 ملغ AMX-250",
+      "created_at": "2026-01-12T08:15:00+00:00",
+      "updated_at": "2026-01-21T09:00:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000002",
+      "updated_by": "a0000000-0000-4000-8000-000000000002"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000003",
+      "row_code": "H",
+      "position_number": 4,
+      "level_number": 4,
+      "location_code": "H-04-04",
+      "company_id": "b0000000-0000-4000-8000-000000000002",
+      "item_name": "شراب سعال",
+      "batch_code": "SYR-01",
+      "quantity": "20.00",
+      "status": "normal",
+      "expiry_date": "2027-06-30",
+      "legacy_key": "SAMPLE-PALLET-003",
+      "metadata": {
+        "note": "دفعة صيفية"
+      },
+      "search_text": "شراب سعال SYR-01",
+      "created_at": "2026-01-13T10:00:00+00:00",
+      "updated_at": "2026-01-26T10:00:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000003",
+      "updated_by": "a0000000-0000-4000-8000-000000000001"
+    },
+    {
+      "id": "c0000000-0000-4000-8000-000000000004",
+      "row_code": "C",
+      "position_number": 20,
+      "level_number": 5,
+      "location_code": "C-20-05",
+      "company_id": "b0000000-0000-4000-8000-000000000002",
+      "item_name": "كمامات طبية",
+      "batch_code": "MASK-3PLY",
+      "quantity": "300.00",
+      "status": "ret",
+      "expiry_date": null,
+      "legacy_key": "SAMPLE-PALLET-004",
+      "metadata": {
+        "note": "مستلزمات وقاية"
+      },
+      "search_text": "كمامات طبيه MASK-3PLY",
+      "created_at": "2026-01-14T11:00:00+00:00",
+      "updated_at": "2026-01-22T11:00:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000001",
+      "updated_by": "a0000000-0000-4000-8000-000000000003"
+    }
+  ],
+  "pieces": [
+    {
+      "id": "d0000000-0000-4000-8000-000000000001",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "item_name": "قطن طبي",
+      "batch_code": "COT-01",
+      "quantity": "75.25",
+      "storage_location": "رف القطع A",
+      "expiry_date": "2028-01-31",
+      "legacy_key": "SAMPLE-PIECE-001",
+      "metadata": {
+        "note": "قطن معقم"
+      },
+      "search_text": "قطن طبي COT-01 رف القطع A",
+      "created_at": "2026-01-15T08:00:00+00:00",
+      "updated_at": "2026-01-23T08:00:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000003",
+      "updated_by": "a0000000-0000-4000-8000-000000000002"
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000002",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "item_name": "سرنجات 5 مل",
+      "batch_code": "SYR-5ML",
+      "quantity": "200.00",
+      "storage_location": "رف القطع B",
+      "expiry_date": "2027-09-30",
+      "legacy_key": "SAMPLE-PIECE-002",
+      "metadata": {
+        "note": "عبوة 100"
+      },
+      "search_text": "سرنجات 5 مل SYR-5ML رف القطع B",
+      "created_at": "2026-01-16T08:30:00+00:00",
+      "updated_at": "2026-01-24T08:30:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000002",
+      "updated_by": "a0000000-0000-4000-8000-000000000002"
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000003",
+      "company_id": "b0000000-0000-4000-8000-000000000002",
+      "item_name": "كحول طبي 70%",
+      "batch_code": "ALC-70",
+      "quantity": "30.75",
+      "storage_location": "خزانة المواد",
+      "expiry_date": "2027-12-31",
+      "legacy_key": "SAMPLE-PIECE-003",
+      "metadata": {
+        "note": "سائل قابل للاشتعال"
+      },
+      "search_text": "كحول طبي 70% ALC-70 خزانه المواد",
+      "created_at": "2026-01-17T09:00:00+00:00",
+      "updated_at": "2026-01-25T09:00:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000001",
+      "updated_by": "a0000000-0000-4000-8000-000000000003"
+    },
+    {
+      "id": "d0000000-0000-4000-8000-000000000004",
+      "company_id": "b0000000-0000-4000-8000-000000000002",
+      "item_name": "قفازات فحص",
+      "batch_code": "GLOVES-M",
+      "quantity": "500.00",
+      "storage_location": "رف القطع C",
+      "expiry_date": "2028-06-30",
+      "legacy_key": "SAMPLE-PIECE-004",
+      "metadata": {
+        "note": "مقاس متوسط"
+      },
+      "search_text": "قفازات فحص GLOVES-M رف القطع C",
+      "created_at": "2026-01-18T09:30:00+00:00",
+      "updated_at": "2026-01-26T09:30:00+00:00",
+      "created_by": "a0000000-0000-4000-8000-000000000003",
+      "updated_by": "a0000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "activity_logs": [
+    {
+      "id": "e0000000-0000-4000-8000-000000000001",
+      "action_type": "pallet_in",
+      "item_name": "باراسيتامول 500 ملغ",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "batch_code": "P500-A",
+      "quantity": "120.00",
+      "remaining_quantity": "120.00",
+      "source_location": null,
+      "destination_location": "A-01-01",
+      "user_id": "a0000000-0000-4000-8000-000000000002",
+      "metadata": {
+        "status": "normal",
+        "source": "sample"
+      },
+      "legacy_key": "SAMPLE-LOG-001",
+      "created_at": "2026-01-19T08:00:00+00:00"
+    },
+    {
+      "id": "e0000000-0000-4000-8000-000000000002",
+      "action_type": "pallet_out",
+      "item_name": "باراسيتامول 500 ملغ",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "batch_code": "P500-A",
+      "quantity": "10.00",
+      "remaining_quantity": "110.00",
+      "source_location": "A-01-01",
+      "destination_location": null,
+      "user_id": "a0000000-0000-4000-8000-000000000001",
+      "metadata": {
+        "status": "normal",
+        "reason": "صرف تجريبي"
+      },
+      "legacy_key": "SAMPLE-LOG-002",
+      "created_at": "2026-01-20T08:10:00+00:00"
+    },
+    {
+      "id": "e0000000-0000-4000-8000-000000000003",
+      "action_type": "pallet_in",
+      "item_name": "أموكسيسيلين 250 ملغ",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "batch_code": "AMX-250",
+      "quantity": "48.50",
+      "remaining_quantity": "48.50",
+      "source_location": null,
+      "destination_location": "B-12-03",
+      "user_id": "a0000000-0000-4000-8000-000000000002",
+      "metadata": {
+        "status": "hold",
+        "source": "sample"
+      },
+      "legacy_key": "SAMPLE-LOG-003",
+      "created_at": "2026-01-21T09:00:00+00:00"
+    },
+    {
+      "id": "e0000000-0000-4000-8000-000000000004",
+      "action_type": "pallet_update",
+      "item_name": "أموكسيسيلين 250 ملغ",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "batch_code": "AMX-250",
+      "quantity": "0.00",
+      "remaining_quantity": "48.50",
+      "source_location": "B-12-03",
+      "destination_location": "B-13-03",
+      "user_id": "a0000000-0000-4000-8000-000000000003",
+      "metadata": {
+        "status": "hold",
+        "reason": "نقل تجريبي"
+      },
+      "legacy_key": "SAMPLE-LOG-004",
+      "created_at": "2026-01-22T09:30:00+00:00"
+    },
+    {
+      "id": "e0000000-0000-4000-8000-000000000005",
+      "action_type": "piece_in",
+      "item_name": "قطن طبي",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "batch_code": "COT-01",
+      "quantity": "75.25",
+      "remaining_quantity": "75.25",
+      "source_location": null,
+      "destination_location": "رف القطع A",
+      "user_id": "a0000000-0000-4000-8000-000000000003",
+      "metadata": {
+        "source": "sample"
+      },
+      "legacy_key": "SAMPLE-LOG-005",
+      "created_at": "2026-01-23T08:00:00+00:00"
+    },
+    {
+      "id": "e0000000-0000-4000-8000-000000000006",
+      "action_type": "piece_out",
+      "item_name": "قطن طبي",
+      "company_id": "b0000000-0000-4000-8000-000000000001",
+      "batch_code": "COT-01",
+      "quantity": "5.00",
+      "remaining_quantity": "70.25",
+      "source_location": "رف القطع A",
+      "destination_location": null,
+      "user_id": "a0000000-0000-4000-8000-000000000002",
+      "metadata": {
+        "reason": "استخدام تجريبي"
+      },
+      "legacy_key": "SAMPLE-LOG-006",
+      "created_at": "2026-01-24T08:30:00+00:00"
+    },
+    {
+      "id": "e0000000-0000-4000-8000-000000000007",
+      "action_type": "company_add",
+      "item_name": null,
+      "company_id": "b0000000-0000-4000-8000-000000000002",
+      "batch_code": null,
+      "quantity": null,
+      "remaining_quantity": null,
+      "source_location": null,
+      "destination_location": null,
+      "user_id": "a0000000-0000-4000-8000-000000000001",
+      "metadata": {
+        "name": "مؤسسة الشفاء الطبية"
+      },
+      "legacy_key": "SAMPLE-LOG-007",
+      "created_at": "2026-01-25T09:00:00+00:00"
+    },
+    {
+      "id": "e0000000-0000-4000-8000-000000000008",
+      "action_type": "pallet_in",
+      "item_name": "شراب سعال",
+      "company_id": "b0000000-0000-4000-8000-000000000002",
+      "batch_code": "SYR-01",
+      "quantity": "20.00",
+      "remaining_quantity": "20.00",
+      "source_location": null,
+      "destination_location": "H-04-04",
+      "user_id": "a0000000-0000-4000-8000-000000000003",
+      "metadata": {
+        "source": "sample"
+      },
+      "legacy_key": "SAMPLE-LOG-008",
+      "created_at": "2026-01-26T10:00:00+00:00"
+    }
+  ]
+}

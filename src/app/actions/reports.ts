@@ -8,6 +8,8 @@ import {
   buildExpiringReport,
   buildInventoryReport,
   buildPiecesReport,
+  fetchInventoryExcel,
+  type ExcelFile,
   type ReportFile,
 } from "@/services/reports.service";
 
@@ -47,6 +49,28 @@ export async function exportReportAction(
       ok: false,
       message:
         error instanceof Error ? error.message : "تعذر إنشاء التقرير",
+    };
+  }
+}
+
+export async function exportInventoryExcelAction(): Promise<
+  ActionResult<ExcelFile>
+> {
+  const user = await getActionUser();
+  if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
+  if (user.role !== "admin") {
+    return { ok: false, message: "هذا الإجراء متاح للمدير فقط" };
+  }
+
+  try {
+    return { ok: true, data: await fetchInventoryExcel() };
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "تعذر إنشاء ملف Excel",
     };
   }
 }
