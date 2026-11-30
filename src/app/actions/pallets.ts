@@ -74,7 +74,6 @@ export async function savePalletAction(
           quantity: input.quantity,
           status: input.status,
           expiry_date: input.expiry_date || null,
-          updated_by: user.id,
         })
         .eq("id", id)
         .select("id")
@@ -94,8 +93,6 @@ export async function savePalletAction(
           quantity: input.quantity,
           status: input.status,
           expiry_date: input.expiry_date || null,
-          created_by: user.id,
-          updated_by: user.id,
         })
         .select("id")
         .single();

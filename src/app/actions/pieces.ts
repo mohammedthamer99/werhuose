@@ -58,7 +58,6 @@ export async function savePieceAction(
           quantity: input.quantity,
           storage_location: input.storage_location || null,
           expiry_date: input.expiry_date || null,
-          updated_by: user.id,
         })
         .eq("id", id)
         .select("id")
@@ -75,8 +74,6 @@ export async function savePieceAction(
           quantity: input.quantity,
           storage_location: input.storage_location || null,
           expiry_date: input.expiry_date || null,
-          created_by: user.id,
-          updated_by: user.id,
         })
         .select("id")
         .single();
