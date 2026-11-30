@@ -713,3 +713,23 @@ exception when duplicate_object then null; when undefined_object then null; end 
 --
 -- All other accounts must be created from the app's Settings page by an admin.
 -- =============================================================
+
+
+-- -------------------------------------------------------------
+-- Permissions for Open Access (No Login Requirement)
+-- -------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+grant all privileges on all tables in schema public to anon, authenticated, service_role;
+grant all privileges on all routines in schema public to anon, authenticated, service_role;
+grant all privileges on all sequences in schema public to anon, authenticated, service_role;
+
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on routines to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+
+-- Disable RLS on all tables so all reads and writes work without login
+alter table if exists public.profiles disable row level security;
+alter table if exists public.companies disable row level security;
+alter table if exists public.pallets disable row level security;
+alter table if exists public.pieces disable row level security;
+alter table if exists public.activity_logs disable row level security;
