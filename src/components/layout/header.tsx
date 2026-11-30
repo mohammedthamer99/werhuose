@@ -139,16 +139,6 @@ export function Header({
                   <UserRound className="size-4" />
                   الحساب والإعدادات
                 </Link>
-                <form action={logoutAction}>
-                  <button
-                    type="submit"
-                    className="flex w-full items-center gap-2 border-t border-line px-4 py-2.5 text-xs font-semibold text-danger transition hover:bg-danger-soft"
-                    role="menuitem"
-                  >
-                    <LogOut className="size-4" />
-                    تسجيل الخروج
-                  </button>
-                </form>
               </div>
             ) : null}
           </div>
