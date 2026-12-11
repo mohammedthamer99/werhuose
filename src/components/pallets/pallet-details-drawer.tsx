@@ -24,7 +24,6 @@ import { ExpiryBadge } from "@/components/ui/expiry-badge";
 import { useToast } from "@/components/ui/toast";
 import {
   buildLocation,
-  levelCount,
   WAREHOUSE_ROWS,
 } from "@/lib/locations";
 import { formatDateTime, formatQuantity } from "@/lib/utils";
@@ -57,6 +56,11 @@ export function PalletDetailsDrawer({
   const [editOpen, setEditOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [replaceTarget, setReplaceTarget] = useState<{
+    itemName: string;
+    location: string;
+  } | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [withdrawQty, setWithdrawQty] = useState("");
@@ -67,7 +71,7 @@ export function PalletDetailsDrawer({
   if (!pallet) return null;
 
   const quantity = pallet.quantity;
-  const maxMoveLevel = levelCount(moveRow);
+  const maxMoveLevel = 5;
   const destination = buildLocation(
     moveRow,
     Math.min(54, Math.max(1, Number(movePos) || 1)),
@@ -110,19 +114,33 @@ export function PalletDetailsDrawer({
     finish(result.message ?? "تم السحب");
   };
 
-  const handleMove = async () => {
+  const handleMove = async (replaceOccupied = false) => {
     setLoading(true);
-    const result = await movePalletAction({
-      source: pallet.location_code,
-      row_code: moveRow,
-      position_number: movePos,
-      level_number: moveLevel,
-    });
+    const result = await movePalletAction(
+      {
+        source: pallet.location_code,
+        row_code: moveRow,
+        position_number: movePos,
+        level_number: moveLevel,
+      },
+      { replaceOccupied },
+    );
     setLoading(false);
     if (!result.ok) {
+      if (!replaceOccupied && result.occupied) {
+        setReplaceTarget({
+          itemName: result.occupied.itemName,
+          location: result.occupied.location,
+        });
+        setMoveOpen(false);
+        setReplaceOpen(true);
+        return;
+      }
       toast({ title: "تعذر النقل", description: result.message, variant: "error" });
       return;
     }
+    setReplaceOpen(false);
+    setReplaceTarget(null);
     setMoveOpen(false);
     finish(result.message ?? "تم النقل");
   };
@@ -208,7 +226,7 @@ export function PalletDetailsDrawer({
         </div>
 
         <p className="mt-4 rounded-xl bg-elevated px-3 py-2 text-[11px] leading-5 text-muted">
-          السحب والنقل يحدّثان الرصيد ويسجلان الحركة تلقائياً. لا يمكن النقل إلى موقع مشغول.
+          السحب والنقل يحدّثان الرصيد ويسجلان الحركة تلقائياً. إذا كان الموقع الجديد مشغولاً سيُطلب منك تأكيد حذف الباليت القديم.
         </p>
       </Drawer>
 
@@ -263,13 +281,13 @@ export function PalletDetailsDrawer({
         open={moveOpen}
         onClose={() => setMoveOpen(false)}
         title="نقل الباليت"
-        description={`من ${pallet.location_code} إلى موقع فارغ`}
+        description={`من ${pallet.location_code} إلى الموقع الجديد`}
         footer={
           <>
             <Button variant="outline" onClick={() => setMoveOpen(false)} disabled={loading}>
               إلغاء
             </Button>
-            <Button onClick={handleMove} disabled={loading}>
+            <Button onClick={() => handleMove()} disabled={loading}>
               {loading ? <Loader2 className="size-4 animate-spin" /> : null}
               تأكيد النقل
             </Button>
@@ -322,6 +340,24 @@ export function PalletDetailsDrawer({
           </p>
         ) : null}
       </Dialog>
+
+      <ConfirmDialog
+        open={replaceOpen}
+        onClose={() => {
+          setReplaceOpen(false);
+          setReplaceTarget(null);
+        }}
+        onConfirm={() => handleMove(true)}
+        loading={loading}
+        title="الموقع مشغول"
+        description={
+          replaceTarget
+            ? `يوجد باليت «${replaceTarget.itemName}» في الموقع ${replaceTarget.location}. هل تريد نقل الباليت الحالي وحذف الباليت القديم؟`
+            : undefined
+        }
+        confirmLabel="نعم"
+        cancelLabel="لا"
+      />
 
       <ConfirmDialog
         open={clearOpen}

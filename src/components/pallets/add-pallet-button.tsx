@@ -28,6 +28,7 @@ export function AddPalletButton({
         {label}
       </Button>
       <PalletFormDialog
+        key={open ? "open" : "closed"}
         open={open}
         onClose={() => setOpen(false)}
         companies={companies}

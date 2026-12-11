@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { InventoryFilters } from "@/components/inventory/inventory-filters";
 import { InventoryTable } from "@/components/inventory/inventory-table";
 import { AddPalletButton } from "@/components/pallets/add-pallet-button";
+import { GoogleSheetsButton } from "@/components/reports/google-sheets-button";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
@@ -65,7 +66,10 @@ export default async function InventoryPage({
         title="المخزون"
         description="جميع الباليتات ومواقعها وكمياتها في مكان واحد."
         actions={
-          <AddPalletButton companies={companies.map((item) => item.name)} />
+          <>
+            <GoogleSheetsButton />
+            <AddPalletButton companies={companies.map((item) => item.name)} />
+          </>
         }
       />
 

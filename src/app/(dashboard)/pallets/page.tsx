@@ -75,7 +75,7 @@ export default async function PalletsPage({
 
       <div className="space-y-4">
         <div className="rounded-2xl border border-brand/20 bg-brand-soft/50 px-4 py-3 text-xs leading-6 text-brand">
-          الموقع يتكون من الصف + رقم الموقع (1–54) + الدور. الصفان A وH بأربعة أدوار، وبقية الصفوف بخمسة أدوار.
+          الموقع يتكون من الصف + رقم الموقع (1–54) + الدور. جميع الصفوف بخمسة أدوار.
           لا يمكن تسجيل باليتين في الموقع نفسه.
         </div>
 

@@ -25,6 +25,7 @@ export async function buildInventoryRows(): Promise<ReportRow[]> {
       "الكمية",
       "الحالة",
       "تاريخ الانتهاء",
+      "مكان التخزين",
     ],
     ...pallets.map((pallet) => [
       pallet.item_name,
@@ -32,6 +33,7 @@ export async function buildInventoryRows(): Promise<ReportRow[]> {
       pallet.quantity ?? "",
       STATUS_LABELS[pallet.status] ?? pallet.status,
       pallet.expiry_date ?? "",
+      pallet.location_code,
     ]),
   ];
 }

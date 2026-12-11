@@ -66,17 +66,27 @@ export function Sidebar({
                 href={item.href}
                 onClick={onClose}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition",
+                  "group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition",
                   active
                     ? "bg-brand-soft text-brand"
                     : "text-muted hover:bg-elevated hover:text-ink",
                 )}
               >
-                <item.icon className={cn("size-4.5", active && "text-brand")} />
+                <item.icon
+                  className={cn(
+                    "size-5 transition-transform duration-200 ease-out",
+                    active
+                      ? "scale-110 text-brand"
+                      : "group-hover:scale-110 group-active:scale-95",
+                  )}
+                />
                 <span className="flex-1">{item.label}</span>
-                {active ? (
-                  <span className="size-1.5 rounded-full bg-brand" />
-                ) : null}
+                <span
+                  className={cn(
+                    "rounded-full bg-brand transition-all duration-300 ease-out",
+                    active ? "size-1.5 opacity-100" : "size-0 opacity-0",
+                  )}
+                />
               </Link>
             );
           })}

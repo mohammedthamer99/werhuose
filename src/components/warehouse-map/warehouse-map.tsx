@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   buildLocation,
-  levelCount,
   POSITIONS_PER_ROW,
   WAREHOUSE_ROWS,
 } from "@/lib/locations";
@@ -54,7 +53,7 @@ export function WarehouseMap({
     return counts;
   }, [pallets]);
 
-  const maxLevel = levelCount(row);
+  const maxLevel = 5;
   const activeLevel = Math.min(level, maxLevel);
 
   const levelOccupied = useMemo(() => {
@@ -84,7 +83,7 @@ export function WarehouseMap({
                       type="button"
                       onClick={() => {
                         setRow(rowCode);
-                        setLevel((current) => Math.min(current, levelCount(rowCode)));
+                        setLevel((current) => Math.min(current, 5));
                       }}
                       className={cn(
                         "flex h-9 min-w-10 items-center justify-center gap-1 rounded-xl border px-2.5 text-sm font-bold transition",
@@ -225,6 +224,11 @@ export function WarehouseMap({
       />
 
       <PalletFormDialog
+        key={
+          addLocation
+            ? `${addLocation.row}-${addLocation.position}-${addLocation.level}`
+            : "closed"
+        }
         open={Boolean(addLocation)}
         onClose={() => setAddLocation(null)}
         companies={companyNames}

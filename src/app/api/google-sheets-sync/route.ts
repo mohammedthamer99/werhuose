@@ -5,11 +5,41 @@ import { buildInventoryRows } from "@/services/reports.service";
 
 const SCOPES = ["https://www.googleapis.com/auth/spreadsheets"];
 
+// Status to color mapping
+const statusColorMap: Record<string, { r: number; g: number; b: number }> = {
+  normal: { r: 0, g: 1, b: 0 },
+  hold: { r: 1, g: 0, b: 0 },
+  ret: { r: 0, g: 0, b: 1 },
+};
+
+function getStatusColor(status: string): { r: number; g: number; b: number } {
+  return statusColorMap[status] || { r: 0, g: 0, b: 0 };
+}
+
+// Color constants for levels (1-5)
+const levelColors: Record<number, { r: number; g: number; b: number }> = {
+  1: { r: 1, g: 1, b: 0 },   // Yellow
+  2: { r: 0.5, g: 0, b: 1 },  // Purple
+  3: { r: 0, g: 1, b: 0 },    // Green
+  4: { r: 1, g: 0.75, b: 0.8 }, // Pink
+  5: { r: 0, g: 0, b: 1 },    // Blue
+};
+
+// Type for color request using grid coordinates
+type ColorRequest = {
+  sheetId: number;
+  startRowIndex: number;
+  endRowIndex: number;
+  startColumnIndex: number;
+  endColumnIndex: number;
+  color: { r: number; g: number; b: number };
+};
+
 export async function GET() {
   try {
-    // Build inventory rows (5 columns: material, batch, quantity, status, expiry)
+    // Build inventory rows (6 columns: material, batch, quantity, status, expiry, location)
     const rows = (await buildInventoryRows()).map((row) =>
-      row.map((cell) => (cell === null || cell === undefined ? "" : cell)),
+      row.map((cell) => (cell === null || cell === undefined ? "" : String(cell))),
     );
 
     const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim();
@@ -37,13 +67,86 @@ export async function GET() {
       range: "A1:Z100000",
     });
 
-    // Update with new data
+    // Prepare values for writing (all values converted to strings)
+    const values: string[][] = [["اسم المادة", "الباج نمر", "الكمية", "الحالة", "تاريخ الانتهاء", "مكان التخزين"]];
+    const colorRequests: ColorRequest[] = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const locationCode = row[5] || "";
+      const status = row[3] || "";
+      const levelInfo = locationCode.match(/^([A-K])-(\d{1,2})-(\d{1,2})$/);
+
+      // Add the row values (all converted to strings)
+      values.push(row.map(String));
+
+      // Add color request for the status cell (column D, index 3)
+      // Row i+2 because row 1 is header, row 2 is first data row (0-indexed: startRowIndex = 1)
+      // Column D = index 3 (0-indexed: A=0, B=1, C=2, D=3)
+      if (status) {
+        colorRequests.push({
+          sheetId: 0,  // Default first sheet
+          startRowIndex: i + 1,
+          endRowIndex: i + 2,
+          startColumnIndex: 3,   // Column D
+          endColumnIndex: 4,
+          color: getStatusColor(status),
+        });
+      }
+
+      // Add color request for the location cell (column F, index 5) based on level
+      if (levelInfo) {
+        const level = parseInt(levelInfo[3], 10);
+        if (level >= 1 && level <= 5 && levelColors[level]) {
+          colorRequests.push({
+            sheetId: 0,  // Default first sheet
+            startRowIndex: i + 1,
+            endRowIndex: i + 2,
+            startColumnIndex: 5,   // Column F (0-indexed: F=5)
+            endColumnIndex: 6,     // One column only (F)
+            color: levelColors[level],
+          });
+        }
+      }
+    }
+
+    // Write values
     await sheets.spreadsheets.values.update({
       spreadsheetId,
       range: "A1",
       valueInputOption: "RAW",
-      requestBody: { values: [["اسم المادة", "الباج نمر", "الكمية", "الحالة", "تاريخ الانتهاء"], ...rows] },
+      requestBody: { values },
     });
+
+    // Apply colors via batch update using grid coordinates
+    if (colorRequests.length > 0) {
+      const requests = colorRequests.map((req) => ({
+        repeatCell: {
+          range: {
+            sheetId: req.sheetId,
+            startRowIndex: req.startRowIndex,
+            endRowIndex: req.endRowIndex,
+            startColumnIndex: req.startColumnIndex,
+            endColumnIndex: req.endColumnIndex,
+          },
+          cell: {
+            userEnteredFormat: {
+              backgroundColor: {
+                red: req.color.r,
+                green: req.color.g,
+                blue: req.color.b,
+              },
+            },
+          },
+          fields: "userEnteredFormat.backgroundColor",
+        },
+      }));
+
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId,
+        requestBody: { requests },
+      });
+    }
 
     const rowCount = Math.max(0, rows.length - 1);
 
@@ -60,9 +163,10 @@ export async function GET() {
       }
     );
   } catch (error) {
-    console.error("Google Sheets sync error:", error);
+    const err = error instanceof Error ? error : new Error(String(error));
+    console.error("Google Sheets sync error:", err);
     return new Response(
-      JSON.stringify({ ok: false, message: error.message ?? "خطأ غير معروف" }),
+      JSON.stringify({ ok: false, message: err.message ?? "خطأ غير معروف" }),
       { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }

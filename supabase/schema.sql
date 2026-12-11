@@ -75,8 +75,7 @@ create table if not exists public.pallets (
   constraint pallets_row_check check (row_code in ('A','B','C','D','E','F','G','H','J','K')),
   constraint pallets_position_check check (position_number between 1 and 54),
   constraint pallets_level_check check (
-    (row_code in ('A','H') and level_number between 1 and 4)
-    or (row_code not in ('A','H') and level_number between 1 and 5)
+    level_number between 1 and 5
   ),
   constraint pallets_location_unique unique (row_code, position_number, level_number),
   constraint pallets_location_code_unique unique (location_code)
@@ -483,6 +482,7 @@ create or replace function public.move_pallet(
 returns jsonb
 language plpgsql
 security definer
+volatile
 set search_path = public, pg_temp
 as $$
 declare
@@ -491,16 +491,13 @@ declare
   v_destination text;
   v_max_level integer;
 begin
-  if auth.uid() is null then
-    raise exception 'يجب تسجيل الدخول لتنفيذ العملية';
-  end if;
   if v_row not in ('A','B','C','D','E','F','G','H','J','K') then
     raise exception 'الصف غير صحيح';
   end if;
   if p_position is null or p_position < 1 or p_position > 54 then
     raise exception 'رقم الموقع يجب أن يكون بين 1 و 54';
   end if;
-  v_max_level := case when v_row in ('A','H') then 4 else 5 end;
+  v_max_level := 5;
   if p_level is null or p_level < 1 or p_level > v_max_level then
     raise exception 'رقم الدور يجب أن يكون بين 1 و %', v_max_level;
   end if;
@@ -537,7 +534,7 @@ begin
     source_location, destination_location, user_id, metadata
   ) values (
     'move', v_pallet.item_name, v_pallet.company_id, v_pallet.batch_code, v_pallet.quantity,
-    v_pallet.location_code, v_destination, auth.uid(),
+    v_pallet.location_code, v_destination, coalesce(auth.uid(), '00000000-0000-0000-0000-000000000000'),
     jsonb_build_object('status', v_pallet.status)
   );
 
@@ -547,8 +544,8 @@ $$;
 
 revoke all on function public.withdraw_quantity(text, numeric) from public;
 revoke all on function public.move_pallet(text, text, integer, integer) from public;
-grant execute on function public.withdraw_quantity(text, numeric) to authenticated;
-grant execute on function public.move_pallet(text, text, integer, integer) to authenticated;
+grant execute on function public.withdraw_quantity(text, numeric) to public;
+grant execute on function public.move_pallet(text, text, integer, integer) to public;
 
 -- -------------------------------------------------------------
 -- Dashboard stats (respects RLS because it is security invoker)
@@ -644,23 +641,22 @@ drop policy if exists companies_admin_delete on public.companies;
 create policy companies_admin_delete on public.companies
   for delete to authenticated using (public.is_admin());
 
--- pallets: all authenticated staff can read and work with pallets.
+-- pallets: all staff can read and work with pallets (required for move without login)
 drop policy if exists pallets_select on public.pallets;
 create policy pallets_select on public.pallets
-  for select to authenticated using (true);
+  for select to public using (true);
 
 drop policy if exists pallets_insert on public.pallets;
 create policy pallets_insert on public.pallets
-  for insert to authenticated with check (auth.uid() is not null);
+  for insert to public with check (true);
 
 drop policy if exists pallets_update on public.pallets;
 create policy pallets_update on public.pallets
-  for update to authenticated
-  using (auth.uid() is not null) with check (auth.uid() is not null);
+  for update to public using (true) with check (true);
 
 drop policy if exists pallets_delete on public.pallets;
 create policy pallets_delete on public.pallets
-  for delete to authenticated using (auth.uid() is not null);
+  for delete to public using (true);
 
 -- pieces: staff can add/edit, only admins can delete.
 drop policy if exists pieces_select on public.pieces;

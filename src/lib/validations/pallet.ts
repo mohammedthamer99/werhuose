@@ -3,7 +3,6 @@ import {
   isValidLocation,
   POSITIONS_PER_ROW,
   WAREHOUSE_ROWS,
-  levelCount,
 } from "@/lib/locations";
 
 const optionalNonNegativeNumber = z.preprocess(
@@ -55,7 +54,7 @@ export const palletSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["level_number"],
-        message: `الصف ${value.row_code} يحتوي على ${levelCount(value.row_code)} أدوار فقط`,
+        message: `الصف ${value.row_code} يحتوي على 5 أدوار فقط`,
       });
     }
   });
@@ -90,7 +89,7 @@ export const moveSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["level_number"],
-        message: `الصف ${value.row_code} يحتوي على ${levelCount(value.row_code)} أدوار فقط`,
+        message: `الصف ${value.row_code} يحتوي على 5 أدوار فقط`,
       });
     }
   });

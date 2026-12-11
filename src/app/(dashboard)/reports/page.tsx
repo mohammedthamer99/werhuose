@@ -6,6 +6,7 @@ import {
   Package,
 } from "lucide-react";
 import type { Metadata } from "next";
+import { GoogleSheetsButton } from "@/components/reports/google-sheets-button";
 import { ReportCard } from "@/components/reports/report-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { requireAdmin } from "@/lib/auth";
@@ -20,6 +21,7 @@ export default async function ReportsPage() {
       <PageHeader
         title="التقارير"
         description="ملفات CSV جاهزة للفتح في Excel، وتُصدَّر من البيانات الحالية مباشرة."
+        actions={<GoogleSheetsButton />}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

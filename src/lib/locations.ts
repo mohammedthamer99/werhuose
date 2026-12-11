@@ -15,14 +15,11 @@ export type WarehouseRow = (typeof WAREHOUSE_ROWS)[number];
 
 export const POSITIONS_PER_ROW = 54;
 
-export function levelCount(row: string): number {
-  return row === "A" || row === "H" ? 4 : 5;
+export function levelCount(): number {
+  return 5;
 }
 
-export const TOTAL_LOCATIONS = WAREHOUSE_ROWS.reduce(
-  (total, row) => total + POSITIONS_PER_ROW * levelCount(row),
-  0,
-);
+export const TOTAL_LOCATIONS = WAREHOUSE_ROWS.length * POSITIONS_PER_ROW * 5;
 
 export function isWarehouseRow(value: string): value is WarehouseRow {
   return (WAREHOUSE_ROWS as readonly string[]).includes(value);
@@ -59,7 +56,7 @@ export function parseLocation(code: string): ParsedLocation | null {
   if (!Number.isInteger(position) || position < 1 || position > POSITIONS_PER_ROW) {
     return null;
   }
-  if (!Number.isInteger(level) || level < 1 || level > levelCount(row)) {
+  if (!Number.isInteger(level) || level < 1 || level > 5) {
     return null;
   }
 
@@ -76,5 +73,5 @@ export function isValidLocation(row: string, position: number, level: number) {
   if (!Number.isInteger(position) || position < 1 || position > POSITIONS_PER_ROW) {
     return false;
   }
-  return Number.isInteger(level) && level >= 1 && level <= levelCount(row);
+  return Number.isInteger(level) && level >= 1 && level <= 5;
 }
