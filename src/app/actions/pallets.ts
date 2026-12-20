@@ -21,6 +21,33 @@ async function getPalletsClient() {
   return getServiceRoleKey() ? createAdminClient() : createClient();
 }
 
+type PalletsClient = Awaited<ReturnType<typeof createClient>>;
+
+async function propagateCartonPacking(
+  supabase: PalletsClient,
+  input: {
+    item_name: string;
+    batch_code?: string | null;
+    carton_packing: number | null;
+  },
+): Promise<void> {
+  const batch = (input.batch_code ?? "").trim();
+  if (input.carton_packing === null || !batch) return;
+
+  try {
+    const { error } = await supabase
+      .from("pallets")
+      .update({ carton_packing: input.carton_packing })
+      .eq("item_name", input.item_name)
+      .eq("batch_code", batch);
+    if (error) {
+      console.warn("propagateCartonPacking error:", error);
+    }
+  } catch (error) {
+    console.warn("propagateCartonPacking failed:", error);
+  }
+}
+
 async function duplicateWarning(input: {
   itemName: string;
   batchCode: string;
@@ -114,6 +141,8 @@ export async function savePalletAction(
       if (error) throw error;
       savedId = data.id;
     }
+
+    await propagateCartonPacking(supabase, input);
 
     const warning = await duplicateWarning({
       itemName: input.item_name,
@@ -455,6 +484,23 @@ export async function savePalletBatchAction(
 
     const { error } = await supabase.from("pallets").insert(rows);
     if (error) throw error;
+
+    const cartonTargets = new Map<
+      string,
+      { item_name: string; batch_code: string; carton_packing: number }
+    >();
+    for (const row of rows) {
+      if (row.carton_packing === null || !row.batch_code) continue;
+      const key = `${row.item_name}\u0000${row.batch_code}`;
+      cartonTargets.set(key, {
+        item_name: row.item_name,
+        batch_code: row.batch_code,
+        carton_packing: row.carton_packing,
+      });
+    }
+    for (const target of cartonTargets.values()) {
+      await propagateCartonPacking(supabase, target);
+    }
 
     revalidateWarehouse();
     return {

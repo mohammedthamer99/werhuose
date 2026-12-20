@@ -76,6 +76,19 @@ export function PalletDetailsDrawer({
   if (!pallet) return null;
 
   const quantity = pallet.quantity;
+  const cartonPacking = pallet.carton_packing;
+  const hasCartonPacking = cartonPacking !== null && cartonPacking > 0;
+  const withdrawValue = Number(withdrawQty);
+  const showWithdrawBreakdown =
+    hasCartonPacking &&
+    Number.isFinite(withdrawValue) &&
+    withdrawValue > 0;
+  const withdrawCartons = showWithdrawBreakdown
+    ? Math.floor(withdrawValue / cartonPacking)
+    : 0;
+  const withdrawPieces = showWithdrawBreakdown
+    ? Math.round((withdrawValue - withdrawCartons * cartonPacking) * 1000) / 1000
+    : 0;
   const maxMoveLevel = 5;
   const destination = buildLocation(
     moveRow,
@@ -299,6 +312,36 @@ export function PalletDetailsDrawer({
             autoFocus
           />
         </Field>
+        {hasCartonPacking ? (
+          <div className="mt-3 space-y-1.5 rounded-xl border border-brand/20 bg-brand-soft/40 px-3 py-2.5">
+            <p className="text-[11px] font-semibold text-muted">
+              تعبئة الكرتون:{" "}
+              <span className="font-bold text-ink">
+                {formatQuantity(cartonPacking)} قطعة
+              </span>{" "}
+              لكل كارتون
+            </p>
+            {showWithdrawBreakdown ? (
+              <p className="text-sm font-bold text-brand">
+                المطلوب سحبه:{" "}
+                {withdrawCartons > 0
+                  ? `${formatQuantity(withdrawCartons)} كارتون`
+                  : null}
+                {withdrawCartons > 0 && withdrawPieces > 0 ? " + " : null}
+                {withdrawPieces > 0
+                  ? `${formatQuantity(withdrawPieces)} قطعة`
+                  : null}
+                {withdrawCartons === 0 && withdrawPieces === 0
+                  ? "0 قطعة"
+                  : null}
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted">
+                أدخل الكمية المطلوبة ليظهر عدد الكراتين والقطع.
+              </p>
+            )}
+          </div>
+        ) : null}
       </Dialog>
 
       <Dialog
