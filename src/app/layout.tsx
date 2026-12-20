@@ -64,9 +64,11 @@ export default function RootLayout({
         <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
       </head>
       <body className="min-h-dvh bg-page font-sans text-ink">
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider>
+          {children}
+          <InstallPrompt />
+        </ToastProvider>
         <PwaRegister />
-        <InstallPrompt />
       </body>
     </html>
   );
