@@ -18,7 +18,8 @@ import { ExpiryBadge } from "@/components/ui/expiry-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { TOTAL_LOCATIONS } from "@/lib/locations";
 import { formatNumber } from "@/lib/utils";
 import { getDashboardStats } from "@/services/dashboard.service";
@@ -30,15 +31,16 @@ import type { ActivityLog } from "@/types/domain";
 export const metadata: Metadata = { title: "لوحة التحكم" };
 
 export default async function DashboardPage() {
-  const user = await requireUser();
+  const user = await requirePermission("dashboard.view");
+  const canInventory = hasPermission(user, "inventory.view");
+  const canMaterials = hasPermission(user, "materials.view");
+  const canActivity = hasPermission(user, "activity_log.view");
 
   const [stats, expiringPallets, expiringPieces, recent] = await Promise.all([
     getDashboardStats(),
-    getExpiringPallets(6),
-    getExpiringPieces(4),
-    user.role === "admin"
-      ? getRecentActivity(7)
-      : Promise.resolve<ActivityLog[]>([]),
+    canInventory ? getExpiringPallets(6) : Promise.resolve([]),
+    canMaterials ? getExpiringPieces(4) : Promise.resolve([]),
+    canActivity ? getRecentActivity(7) : Promise.resolve<ActivityLog[]>([]),
   ]);
 
   const occupancy = Math.round(
@@ -78,13 +80,15 @@ export default async function DashboardPage() {
         title={`مرحباً، ${user.full_name}`}
         description="ملخص سريع لحالة المستودع اليوم."
         actions={
-          <Link
-            href="/warehouse-map"
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white transition hover:bg-brand/90"
-          >
-            <Map className="size-4" />
-            خريطة المستودع
-          </Link>
+          canInventory ? (
+            <Link
+              href="/warehouse-map"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white transition hover:bg-brand/90"
+            >
+              <Map className="size-4" />
+              خريطة المستودع
+            </Link>
+          ) : undefined
         }
       />
 
@@ -141,10 +145,11 @@ export default async function DashboardPage() {
             </div>
 
             <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Link
-                href="/inventory?status=hold"
-                className="rounded-xl border border-line px-3 py-2.5 transition hover:border-warn/40 hover:bg-warn-soft/40"
-              >
+              {canInventory ? (
+                <Link
+                  href="/inventory?status=hold"
+                  className="rounded-xl border border-line px-3 py-2.5 transition hover:border-brand/40 hover:bg-brand-soft/40"
+                >
                 <p className="flex items-center gap-1.5 text-[11px] text-muted">
                   <ShieldAlert className="size-3.5 text-warn" />
                   محجوز
@@ -152,11 +157,23 @@ export default async function DashboardPage() {
                 <p className="mt-1 text-lg font-bold text-ink">
                   {formatNumber(stats.hold_count)}
                 </p>
-              </Link>
-              <Link
-                href="/inventory?status=ret"
-                className="rounded-xl border border-line px-3 py-2.5 transition hover:border-purple/40 hover:bg-purple-soft/40"
-              >
+                </Link>
+              ) : (
+                <div className="rounded-xl border border-line px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-[11px] text-muted">
+                  <ShieldAlert className="size-3.5 text-warn" />
+                  محجوز
+                </p>
+                <p className="mt-1 text-lg font-bold text-ink">
+                  {formatNumber(stats.hold_count)}
+                </p>
+                </div>
+              )}
+              {canInventory ? (
+                <Link
+                  href="/inventory?status=ret"
+                  className="rounded-xl border border-line px-3 py-2.5 transition hover:border-brand/40 hover:bg-brand-soft/40"
+                >
                 <p className="flex items-center gap-1.5 text-[11px] text-muted">
                   <Undo2 className="size-3.5 text-purple" />
                   مسترجع
@@ -164,11 +181,23 @@ export default async function DashboardPage() {
                 <p className="mt-1 text-lg font-bold text-ink">
                   {formatNumber(stats.ret_count)}
                 </p>
-              </Link>
-              <Link
-                href="/inventory?expiry=soon30"
-                className="rounded-xl border border-line px-3 py-2.5 transition hover:border-warn/40 hover:bg-warn-soft/40"
-              >
+                </Link>
+              ) : (
+                <div className="rounded-xl border border-line px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-[11px] text-muted">
+                  <Undo2 className="size-3.5 text-purple" />
+                  مسترجع
+                </p>
+                <p className="mt-1 text-lg font-bold text-ink">
+                  {formatNumber(stats.ret_count)}
+                </p>
+                </div>
+              )}
+              {canInventory ? (
+                <Link
+                  href="/inventory?expiry=soon30"
+                  className="rounded-xl border border-line px-3 py-2.5 transition hover:border-brand/40 hover:bg-brand-soft/40"
+                >
                 <p className="flex items-center gap-1.5 text-[11px] text-muted">
                   <CalendarClock className="size-3.5 text-warn" />
                   قريب الانتهاء
@@ -176,11 +205,23 @@ export default async function DashboardPage() {
                 <p className="mt-1 text-lg font-bold text-ink">
                   {formatNumber(stats.expiring_count)}
                 </p>
-              </Link>
-              <Link
-                href="/inventory?expiry=expired"
-                className="rounded-xl border border-line px-3 py-2.5 transition hover:border-danger/40 hover:bg-danger-soft/40"
-              >
+                </Link>
+              ) : (
+                <div className="rounded-xl border border-line px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-[11px] text-muted">
+                  <CalendarClock className="size-3.5 text-warn" />
+                  قريب الانتهاء
+                </p>
+                <p className="mt-1 text-lg font-bold text-ink">
+                  {formatNumber(stats.expiring_count)}
+                </p>
+                </div>
+              )}
+              {canInventory ? (
+                <Link
+                  href="/inventory?expiry=expired"
+                  className="rounded-xl border border-line px-3 py-2.5 transition hover:border-brand/40 hover:bg-brand-soft/40"
+                >
                 <p className="flex items-center gap-1.5 text-[11px] text-muted">
                   <CircleAlert className="size-3.5 text-danger" />
                   منتهي الصلاحية
@@ -188,19 +229,33 @@ export default async function DashboardPage() {
                 <p className="mt-1 text-lg font-bold text-ink">
                   {formatNumber(stats.expired_count)}
                 </p>
-              </Link>
+                </Link>
+              ) : (
+                <div className="rounded-xl border border-line px-3 py-2.5">
+                <p className="flex items-center gap-1.5 text-[11px] text-muted">
+                  <CircleAlert className="size-3.5 text-danger" />
+                  منتهي الصلاحية
+                </p>
+                <p className="mt-1 text-lg font-bold text-ink">
+                  {formatNumber(stats.expired_count)}
+                </p>
+                </div>
+              )}
             </div>
           </div>
         </Card>
 
+        {canInventory || canMaterials ? (
         <Card>
           <CardHeader
             title="قريب من انتهاء الصلاحية"
             description="خلال 30 يوماً أو منتهية"
             action={
-              <Link href="/inventory?expiry=soon30" className="text-[11px] font-semibold text-brand">
-                عرض المخزون
-              </Link>
+              canInventory ? (
+                <Link href="/inventory?expiry=soon30" className="text-[11px] font-semibold text-brand">
+                  عرض المخزون
+                </Link>
+              ) : null
             }
           />
           {expiring.length === 0 ? (
@@ -234,10 +289,11 @@ export default async function DashboardPage() {
             </ul>
           )}
         </Card>
+        ) : null}
       </div>
 
       <div className="mt-4">
-        {user.role === "admin" ? (
+        {canActivity ? (
           <Card>
             <CardHeader
               title="أحدث العمليات"
@@ -255,27 +311,33 @@ export default async function DashboardPage() {
           <Card>
             <CardHeader title="اختصارات سريعة" description="أكثر الصفحات استخداماً" />
             <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-3">
-              <Link
-                href="/inventory"
-                className="flex items-center gap-2 rounded-xl border border-line px-3 py-3 text-xs font-semibold text-ink transition hover:border-brand/30 hover:bg-brand-soft/40"
-              >
-                <Boxes className="size-4 text-brand" />
-                تصفح المخزون
-              </Link>
-              <Link
-                href="/pieces"
-                className="flex items-center gap-2 rounded-xl border border-line px-3 py-3 text-xs font-semibold text-ink transition hover:border-brand/30 hover:bg-brand-soft/40"
-              >
-                <Package className="size-4 text-purple" />
-                إدارة القطع
-              </Link>
-              <Link
-                href="/warehouse-map"
-                className="flex items-center gap-2 rounded-xl border border-line px-3 py-3 text-xs font-semibold text-ink transition hover:border-brand/30 hover:bg-brand-soft/40"
-              >
-                <Map className="size-4 text-success" />
-                خريطة المستودع
-              </Link>
+              {canInventory ? (
+                <>
+                  <Link
+                    href="/inventory"
+                    className="flex items-center gap-2 rounded-xl border border-line px-3 py-3 text-xs font-semibold text-ink transition hover:border-brand/30 hover:bg-brand-soft/40"
+                  >
+                    <Boxes className="size-4 text-brand" />
+                    تصفح المخزون
+                  </Link>
+                  <Link
+                    href="/warehouse-map"
+                    className="flex items-center gap-2 rounded-xl border border-line px-3 py-3 text-xs font-semibold text-ink transition hover:border-brand/30 hover:bg-brand-soft/40"
+                  >
+                    <Map className="size-4 text-success" />
+                    خريطة المستودع
+                  </Link>
+                </>
+              ) : null}
+              {canMaterials ? (
+                <Link
+                  href="/pieces"
+                  className="flex items-center gap-2 rounded-xl border border-line px-3 py-3 text-xs font-semibold text-ink transition hover:border-brand/30 hover:bg-brand-soft/40"
+                >
+                  <Package className="size-4 text-purple" />
+                  إدارة القطع
+                </Link>
+              ) : null}
             </div>
           </Card>
         )}

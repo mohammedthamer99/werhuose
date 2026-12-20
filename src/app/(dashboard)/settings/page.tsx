@@ -1,56 +1,60 @@
-import { Database, Info, UsersRound } from "lucide-react";
+import { Database, Info, Settings2 } from "lucide-react";
 import type { Metadata } from "next";
 import { MigrationTool } from "@/components/settings/migration-tool";
-import { UsersManager } from "@/components/settings/users-manager";
 import { Card, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { TOTAL_LOCATIONS } from "@/lib/locations";
+import { hasPermission } from "@/lib/permissions";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { listProfiles } from "@/services/profiles.service";
 
 export const metadata: Metadata = { title: "الإعدادات" };
 
 export default async function SettingsPage() {
-  const user = await requireAdmin();
-  const profiles = await listProfiles();
+  const user = await requirePermission("settings.view");
+  const canEdit = hasPermission(user, "settings.edit");
   const configured = isSupabaseConfigured();
 
   return (
     <div>
       <PageHeader
         title="الإعدادات"
-        description="إدارة المستخدمين، ترحيل نسخة المستودع القديمة، والنسخ الاحتياطي."
+        description="معلومات النظام، ترحيل نسخة المستودع القديمة، والنسخ الاحتياطي."
       />
 
       <div className="space-y-4">
-        <Card>
-          <CardHeader
-            title={
-              <span className="flex items-center gap-2">
-                <UsersRound className="size-4 text-brand" />
-                المستخدمون والصلاحيات
-              </span>
-            }
-            description="أضف موظفين أو مديرين، وحدّد من يرى السجل والتقارير."
-          />
-          <UsersManager users={profiles} currentUserId={user.id} />
-        </Card>
-
-        <Card>
-          <CardHeader
-            title={
-              <span className="flex items-center gap-2">
-                <Database className="size-4 text-brand" />
-                ترحيل النسخة القديمة
-              </span>
-            }
-            description="استورد ملف النسخة الاحتياطية من التطبيق القديم دون فقدان أي سجل."
-          />
-          <div className="p-4 sm:p-5">
-            <MigrationTool />
-          </div>
-        </Card>
+        {canEdit ? (
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Database className="size-4 text-brand" />
+                  ترحيل النسخة القديمة والنسخ الاحتياطي
+                </span>
+              }
+              description="استورد ملف النسخة الاحتياطية من التطبيق القديم دون فقدان أي سجل."
+            />
+            <div className="p-4 sm:p-5">
+              <MigrationTool />
+            </div>
+          </Card>
+        ) : (
+          <Card>
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Settings2 className="size-4 text-muted" />
+                  الترحيل والنسخ الاحتياطي
+                </span>
+              }
+              description="هذه العمليات تتطلب صلاحية تعديل الإعدادات."
+            />
+            <p className="px-4 py-5 text-xs text-muted sm:px-5">
+              حسابك يملك صلاحية عرض الإعدادات فقط. تواصل مع مدير النظام إذا كنت
+              تحتاج إلى تنفيذ الترحيل أو إنشاء نسخة احتياطية.
+            </p>
+          </Card>
+        )}
 
         <Card>
           <CardHeader

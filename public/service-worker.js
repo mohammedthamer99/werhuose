@@ -1,68 +1,63 @@
-const CACHE_NAME = "werhuose-pwa-v1";
-const PRECACHE_URLS = [
-  "/",
-  "/_next/static/",
-  "/images/",
-  "/apple-icon.png",
+const CACHE_NAME = "werhuose-static-v2";
+const STATIC_ASSETS = [
+  "/manifest.json",
   "/icon-192.png",
   "/icon-512.png",
-  "/manifest.json",
+  "/icon-maskable-192.png",
+  "/icon-maskable-512.png",
+  "/apple-icon.png",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_URLS.map((url) => new Request(url, { cache: "no-store" })));
-    })
-  );
-});
-
-self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-
-  // Always fetch API routes from the network
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth")) {
-    event.respondWith(fetch(event.request));
-    return;
-  }
-
-  // For other requests, use cache first, then network
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-
-      return fetch(event.request).then((networkResponse) => {
-        // Don't cache responses without valid status
-        if (
-          networkResponse ||
-          networkResponse.status >= 200 &&
-            networkResponse.status < 300
-        ) {
-          return networkResponse.clone().then((responseToCache) => {
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseToCache);
-            });
-          });
-        }
-        return networkResponse;
-      });
-    })
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          STATIC_ASSETS.map((url) =>
+            cache.add(new Request(url, { cache: "no-store" })).catch(() => null),
+          ),
+        ),
+      )
+      .then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener("activate", (event) => {
-  const cacheWhitelist = [CACHE_NAME];
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((name) => {
-          if (cacheWhitelist.indexOf(name) === -1) {
-            return caches.delete(name);
-          }
-        })
-      );
-    })
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((name) => name !== CACHE_NAME)
+            .map((name) => caches.delete(name)),
+        ),
+      )
+      .then(() => self.clients.claim()),
   );
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth")) return;
+
+  if (
+    request.mode === "navigate" ||
+    request.headers.has("RSC") ||
+    url.searchParams.has("_rsc") ||
+    url.pathname.startsWith("/_next/")
+  ) {
+    return;
+  }
+
+  if (STATIC_ASSETS.includes(url.pathname)) {
+    event.respondWith(
+      caches.match(request).then((cached) => cached || fetch(request)),
+    );
+  }
 });

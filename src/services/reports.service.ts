@@ -1,3 +1,4 @@
+import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTION_LABELS, STATUS_LABELS } from "@/types/domain";
 import { formatDate, formatDateTime, toCsv } from "@/lib/utils";
 import { listAllActivityForExport } from "./activity-log.service";
@@ -17,7 +18,8 @@ function todayStamp(): string {
 }
 
 export async function buildInventoryRows(): Promise<ReportRow[]> {
-  const pallets = await listAllPallets();
+  const admin = createAdminClient();
+  const pallets = await listAllPallets(admin);
   return [
     [
       "اسم المادة",
@@ -47,7 +49,8 @@ export async function buildInventoryReport(): Promise<ReportFile> {
 }
 
 export async function buildPiecesReport(): Promise<ReportFile> {
-  const pieces = await listAllPieces();
+  const admin = createAdminClient();
+  const pieces = await listAllPieces(admin);
   const rows: (string | number | null)[][] = [
     [
       "الشركة",
@@ -76,7 +79,8 @@ export async function buildPiecesReport(): Promise<ReportFile> {
 }
 
 export async function buildActivityReport(): Promise<ReportFile> {
-  const logs = await listAllActivityForExport();
+  const admin = createAdminClient();
+  const logs = await listAllActivityForExport({}, admin);
   const rows: (string | number | null)[][] = [
     [
       "التاريخ",
@@ -111,7 +115,8 @@ export async function buildActivityReport(): Promise<ReportFile> {
 }
 
 export async function buildCompaniesReport(): Promise<ReportFile> {
-  const companies = await listCompaniesWithUsage();
+  const admin = createAdminClient();
+  const companies = await listCompaniesWithUsage(admin);
   const rows: (string | number | null)[][] = [
     ["الشركة", "عدد الباليتات", "عدد القطع", "إجمالي السجلات", "إجمالي الكمية"],
     ...companies.map((company) => [
@@ -130,9 +135,10 @@ export async function buildCompaniesReport(): Promise<ReportFile> {
 }
 
 export async function buildExpiringReport(): Promise<ReportFile> {
+  const admin = createAdminClient();
   const [pallets, pieces] = await Promise.all([
-    listAllPallets(),
-    listAllPieces(),
+    listAllPallets(admin),
+    listAllPieces(admin),
   ]);
   const limit = new Date();
   limit.setDate(limit.getDate() + 30);

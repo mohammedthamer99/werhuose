@@ -1,11 +1,13 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import type { Database } from "@/types/database.types";
 import type { Company } from "@/types/domain";
 
-type DbClient = Awaited<ReturnType<typeof createClient>>;
+type DbClient = SupabaseClient<Database>;
 
-export async function listCompanies(): Promise<Company[]> {
+export async function listCompanies(adminClient?: DbClient): Promise<Company[]> {
   try {
-    const supabase = await createClient();
+    const supabase = adminClient ?? (await createClient());
     const { data, error } = await supabase
       .from("companies")
       .select("id, name, created_at, updated_at")
@@ -25,9 +27,50 @@ export type CompanyUsage = Company & {
   total_quantity: number;
 };
 
-export async function listCompaniesWithUsage(): Promise<CompanyUsage[]> {
+export async function listCompaniesWithUsage(
+  adminClient?: DbClient,
+): Promise<CompanyUsage[]> {
   try {
-    const supabase = await createClient();
+    const supabase = adminClient ?? (await createClient());
+
+    if (!adminClient) {
+      const [companiesResult, usageResult] = await Promise.all([
+        supabase
+          .from("companies")
+          .select("id, name, created_at, updated_at")
+          .order("name", { ascending: true }),
+        supabase.rpc("get_company_usage"),
+      ]);
+
+      if (companiesResult.error || usageResult.error) return [];
+
+      const usageMap = new Map(
+        (usageResult.data ?? []).map((row) => [
+          row.company_id,
+          {
+            pallets: Number(row.pallets_count ?? 0),
+            pieces: Number(row.pieces_count ?? 0),
+            quantity: Number(row.total_quantity ?? 0),
+          },
+        ]),
+      );
+
+      return (companiesResult.data ?? []).map((company) => {
+        const counts = usageMap.get(company.id) ?? {
+          pallets: 0,
+          pieces: 0,
+          quantity: 0,
+        };
+        return {
+          ...company,
+          pallets_count: counts.pallets,
+          pieces_count: counts.pieces,
+          materials_count: counts.pallets + counts.pieces,
+          total_quantity: counts.quantity,
+        };
+      });
+    }
+
     const [companiesResult, palletsResult, piecesResult] = await Promise.all([
       supabase
         .from("companies")
@@ -146,7 +189,9 @@ export async function findCompanyIdsBySearch(
   }
 }
 
-export async function companyNamesById(): Promise<Map<string, string>> {
-  const companies = await listCompanies();
+export async function companyNamesById(
+  client?: DbClient,
+): Promise<Map<string, string>> {
+  const companies = await listCompanies(client);
   return new Map(companies.map((company) => [company.id, company.name]));
 }

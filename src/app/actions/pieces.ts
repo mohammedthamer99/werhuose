@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { getActionUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { revalidatePieces } from "@/lib/revalidate";
 import { createClient } from "@/lib/supabase/server";
 import { formatDbError } from "@/lib/utils";
@@ -32,6 +33,9 @@ export async function savePieceAction(
 ): Promise<ActionResult<{ warning: string | null; id: string }>> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
+  if (!hasPermission(user, id ? "materials.edit" : "materials.create")) {
+    return { ok: false, message: "ليس لديك صلاحية حفظ القطعة" };
+  }
 
   const parsed = pieceSchema.safeParse(values);
   if (!parsed.success) {
@@ -106,8 +110,8 @@ export async function savePieceAction(
 export async function deletePieceAction(id: string): Promise<ActionResult> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
-  if (user.role !== "admin") {
-    return { ok: false, message: "حذف القطع متاح للمدير فقط" };
+  if (!hasPermission(user, "materials.delete")) {
+    return { ok: false, message: "ليس لديك صلاحية حذف القطع" };
   }
 
   const parsed = z.string().uuid().safeParse(id);
@@ -130,7 +134,13 @@ export async function checkPiecePalletWarning(input: {
   companyName?: string;
 }) {
   const user = await getActionUser();
-  if (!user) return { warning: null as string | null };
+  if (
+    !user ||
+    (!hasPermission(user, "materials.create") &&
+      !hasPermission(user, "materials.edit"))
+  ) {
+    return { warning: null as string | null };
+  }
   try {
     return { warning: await palletWarning(input) };
   } catch {
@@ -139,6 +149,8 @@ export async function checkPiecePalletWarning(input: {
 }
 
 export async function getPiecesCountForCompany(companyId: string) {
+  const user = await getActionUser();
+  if (!user || !hasPermission(user, "materials.view")) return 0;
   const pieces = await listAllPieces();
   return pieces.filter((piece) => piece.company_id === companyId).length;
 }

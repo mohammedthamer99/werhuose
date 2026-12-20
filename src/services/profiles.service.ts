@@ -6,7 +6,9 @@ export async function listProfiles(): Promise<Profile[]> {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("profiles")
-      .select("id, full_name, role, created_at, updated_at")
+      .select(
+        "id, username, auth_email, full_name, role, is_active, permissions, last_login_at, created_by, updated_by, created_at, updated_at",
+      )
       .order("created_at", { ascending: true });
 
     if (error) return [];
@@ -22,7 +24,7 @@ export async function listProfileOptions(): Promise<
   try {
     const supabase = await createClient();
     const { data, error } = await supabase
-      .from("profiles")
+      .from("profile_directory")
       .select("id, full_name")
       .order("full_name", { ascending: true });
 

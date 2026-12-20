@@ -6,7 +6,8 @@ import { ActivityTable } from "@/components/activity-log/activity-table";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import {
   firstParam,
   pageParam,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/search-params";
 import { listActivityLogs } from "@/services/activity-log.service";
 import { listCompanies } from "@/services/companies.service";
-import { listProfiles } from "@/services/profiles.service";
+import { listProfileOptions } from "@/services/profiles.service";
 import { formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "سجل العمليات" };
@@ -24,7 +25,8 @@ export default async function ActivityLogPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
-  await requireAdmin();
+  const user = await requirePermission("activity_log.view");
+  const canExport = hasPermission(user, "activity_log.export");
   const params = await searchParams;
 
   const filters = {
@@ -40,7 +42,7 @@ export default async function ActivityLogPage({
   const [result, companies, users] = await Promise.all([
     listActivityLogs(filters),
     listCompanies(),
-    listProfiles(),
+    listProfileOptions(),
   ]);
 
   return (
@@ -48,7 +50,7 @@ export default async function ActivityLogPage({
       <PageHeader
         title="سجل العمليات"
         description="كل حركات المستودع: إضافة، تعديل، سحب، نقل، وإخلاء."
-        actions={<ActivityExportButton />}
+        actions={canExport ? <ActivityExportButton /> : undefined}
       />
 
       <div className="space-y-4">

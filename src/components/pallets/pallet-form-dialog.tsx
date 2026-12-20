@@ -1,12 +1,12 @@
 "use client";
 
-import { Loader2, MapPin, X } from "lucide-react";
+import { ListPlus, Loader2, MapPin, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import {
   listOccupiedLocationsAction,
   savePalletAction,
-  savePalletsAction,
+  savePalletBatchAction,
 } from "@/app/actions/pallets";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -31,6 +31,8 @@ export type PalletFormValues = {
   item_name: string;
   batch_code: string;
   quantity: string;
+  carton_packing: string;
+  has_sticker: string;
   status: PalletStatus;
   expiry_date: string;
 };
@@ -39,6 +41,12 @@ export type PalletLocationDefault = {
   row: string;
   position: number;
   level: number;
+};
+
+type PendingPallet = {
+  key: string;
+  values: PalletFormValues;
+  locations: string[];
 };
 
 export function PalletFormDialog({
@@ -70,6 +78,8 @@ export function PalletFormDialog({
   );
   const [occupied, setOccupied] = useState<Set<string>>(new Set());
   const [loadingOccupied, setLoadingOccupied] = useState(false);
+  const [pendingPallets, setPendingPallets] = useState<PendingPallet[]>([]);
+  const [savingBatch, setSavingBatch] = useState(false);
   const {
     register,
     handleSubmit,
@@ -89,6 +99,8 @@ export function PalletFormDialog({
       item_name: "",
       batch_code: "",
       quantity: "",
+      carton_packing: "",
+      has_sticker: "false",
       status: "normal",
       expiry_date: "",
     },
@@ -116,6 +128,11 @@ export function PalletFormDialog({
         initial?.quantity === null || initial?.quantity === undefined
           ? ""
           : String(initial.quantity),
+      carton_packing:
+        initial?.carton_packing === null || initial?.carton_packing === undefined
+          ? ""
+          : String(initial.carton_packing),
+      has_sticker: String(initial?.has_sticker ?? false),
       status: initial?.status ?? "normal",
       expiry_date: initial?.expiry_date ?? "",
     });
@@ -212,6 +229,17 @@ export function PalletFormDialog({
       return;
     }
 
+    const pendingLocationSet = new Set(
+      pendingPallets.flatMap((item) => item.locations),
+    );
+    if (selectedLocations.some((code) => pendingLocationSet.has(code))) {
+      toast({
+        title: "يوجد موقع محدد مسبقاً في قائمة الانتظار",
+        variant: "error",
+      });
+      return;
+    }
+
     const parsed = palletSchema.safeParse({
       ...values,
       row_code: firstLocation.row,
@@ -228,25 +256,57 @@ export function PalletFormDialog({
       return;
     }
 
-    const result = await savePalletsAction(values, selectedLocations);
+    setPendingPallets((current) => [
+      ...current,
+      {
+        key: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        values,
+        locations: [...selectedLocations],
+      },
+    ]);
+    setSelectedLocations([]);
+    clearErrors();
+    reset({
+      row_code: values.row_code,
+      position_number: values.position_number,
+      level_number: values.level_number,
+      company_name: "",
+      item_name: "",
+      batch_code: "",
+      quantity: "",
+      carton_packing: "",
+      has_sticker: "false",
+      status: "normal",
+      expiry_date: "",
+    });
+    toast({
+      title: "تمت إضافة الباليت إلى القائمة",
+      description: "أكمل بقية الباليتات ثم اضغط حفظ الكل.",
+      variant: "success",
+    });
+  });
+
+  const handleSaveAll = async () => {
+    if (pendingPallets.length === 0) {
+      toast({ title: "أضف باليتاً واحداً على الأقل إلى القائمة", variant: "error" });
+      return;
+    }
+    setSavingBatch(true);
+    const result = await savePalletBatchAction(
+      pendingPallets.map((item) => ({
+        values: item.values,
+        locations: item.locations,
+      })),
+    );
+    setSavingBatch(false);
     if (!result.ok) {
       toast({
         title: "تعذر الحفظ",
         description: result.message,
         variant: "error",
       });
-      if (result.fieldErrors) {
-        for (const [field, messages] of Object.entries(result.fieldErrors)) {
-          if (messages?.[0]) {
-            setError(field as keyof PalletFormValues, {
-              message: messages[0],
-            });
-          }
-        }
-      }
       return;
     }
-
     const skipped = result.data?.skipped ?? [];
     toast({
       title: result.message ?? "تم الحفظ",
@@ -257,9 +317,19 @@ export function PalletFormDialog({
       variant: skipped.length > 0 ? "info" : "success",
     });
     onSaved?.(result.data?.warning ?? null);
-    setSelectedLocations([]);
+    setPendingPallets([]);
     onClose();
-  });
+  };
+
+  const removePendingPallet = (key: string) => {
+    setPendingPallets((current) =>
+      current.filter((item) => item.key !== key),
+    );
+  };
+
+  const pendingLocationSet = new Set(
+    pendingPallets.flatMap((item) => item.locations),
+  );
 
   const pendingLocation = buildLocation(
     row,
@@ -267,36 +337,123 @@ export function PalletFormDialog({
     Math.min(maxLevel, Math.max(1, level)),
   );
 
-  const saveLabel = isEdit
-    ? "حفظ التعديلات"
-    : selectedLocations.length > 1
-      ? `حفظ ${selectedLocations.length} باليتات`
-      : "حفظ الباليت";
+  const busy = isSubmitting || savingBatch;
+
+  const handleClose = () => {
+    if (savingBatch) return;
+    setPendingPallets([]);
+    onClose();
+  };
 
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
       title={isEdit ? "تعديل الباليت" : "إضافة باليت"}
       description={
         isEdit
           ? "عدّل بيانات المادة. لتغيير الموقع استخدم إجراء النقل."
-          : "سجّل مادة في موقع واحد أو عدة مواقع دفعة واحدة."
+          : "أضف عدة باليتات إلى القائمة، ثم احفظها كلها مرة واحدة."
       }
       size="lg"
       footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
-            إلغاء
-          </Button>
-          <Button onClick={onSubmit} disabled={isSubmitting}>
-            {isSubmitting ? <Loader2 className="size-4 animate-spin" /> : null}
-            {saveLabel}
-          </Button>
-        </>
+        isEdit ? (
+          <>
+            <Button variant="outline" onClick={onClose} disabled={busy}>
+              إلغاء
+            </Button>
+            <Button onClick={onSubmit} disabled={busy}>
+              {isSubmitting ? <Loader2 className="size-4 animate-spin" /> : null}
+              حفظ التعديلات
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="outline" onClick={handleClose} disabled={busy}>
+              إلغاء
+            </Button>
+            <Button variant="secondary" onClick={onSubmit} disabled={busy}>
+              {isSubmitting ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <ListPlus className="size-4" />
+              )}
+              إضافة إلى القائمة
+            </Button>
+            <Button
+              onClick={() => void handleSaveAll()}
+              disabled={busy || pendingPallets.length === 0}
+            >
+              {savingBatch ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : null}
+              حفظ الكل
+              {pendingPallets.length > 0 ? ` (${pendingPallets.length})` : ""}
+            </Button>
+          </>
+        )
       }
     >
       <form onSubmit={onSubmit} className="space-y-4">
+        {!isEdit && pendingPallets.length > 0 ? (
+          <div className="space-y-2 rounded-xl border border-brand/25 bg-brand-soft/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-ink">
+                الباليتات في قائمة الانتظار
+              </p>
+              <span className="rounded-lg bg-card px-2 py-0.5 text-[11px] font-bold text-brand">
+                {pendingPallets.reduce(
+                  (total, item) => total + item.locations.length,
+                  0,
+                )}{" "}
+                باليت
+              </span>
+            </div>
+            <ul className="space-y-1.5">
+              {pendingPallets.map((item) => (
+                <li
+                  key={item.key}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-line bg-card px-2.5 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-ink">
+                      {item.values.item_name}
+                    </p>
+                    <p className="mt-0.5 truncate text-[10px] text-muted">
+                      {[
+                        item.values.company_name,
+                        item.values.quantity
+                          ? `الكمية: ${item.values.quantity}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "دون شركة أو كمية"}
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {item.locations.map((code) => (
+                        <span
+                          key={code}
+                          className="rounded-md bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand"
+                          dir="ltr"
+                        >
+                          {code}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removePendingPallet(item.key)}
+                    aria-label={`إزالة ${item.values.item_name}`}
+                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-danger transition hover:bg-danger-soft"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {isEdit ? (
           <>
             <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-elevated/60 px-3 py-2.5">
@@ -433,20 +590,30 @@ export function PalletFormDialog({
                   );
                   const selected = selectedLocations.includes(code);
                   const isOccupied = occupied.has(code);
+                  const isPending = pendingLocationSet.has(code);
+                  const isDisabled = isOccupied || isPending;
                   return (
                     <button
                       key={code}
                       type="button"
-                      disabled={isOccupied}
+                      disabled={isDisabled}
                       onClick={() => toggleLocation(code)}
-                      title={isOccupied ? `${code} — مشغول` : code}
+                      title={
+                        isOccupied
+                          ? `${code} — مشغول`
+                          : isPending
+                            ? `${code} — مضاف إلى القائمة`
+                            : code
+                      }
                       className={cn(
                         "flex aspect-square items-center justify-center rounded-md border text-[10px] font-bold transition",
                         isOccupied
                           ? "cursor-not-allowed border-line bg-elevated text-muted/40 line-through"
-                          : selected
-                            ? "border-brand bg-brand text-white"
-                            : "border-line bg-card text-muted hover:border-brand/40 hover:text-brand",
+                          : isPending
+                            ? "cursor-not-allowed border-brand/30 bg-brand-soft text-brand/50 line-through"
+                            : selected
+                              ? "border-brand bg-brand text-white"
+                              : "border-line bg-card text-muted hover:border-brand/40 hover:text-brand",
                       )}
                     >
                       {positionNumber}
@@ -519,6 +686,26 @@ export function PalletFormDialog({
               placeholder="اختياري"
               {...register("quantity")}
             />
+          </Field>
+          <Field
+            label="تعبئة الكرتون (قطعة)"
+            hint="عدد القطع داخل الكرتون الواحد، مثال: 100"
+            error={errors.carton_packing?.message}
+          >
+            <Input
+              type="number"
+              min={0}
+              step="any"
+              inputMode="decimal"
+              placeholder="مثال: 100"
+              {...register("carton_packing")}
+            />
+          </Field>
+          <Field label="الستيكر" error={errors.has_sticker?.message}>
+            <Select {...register("has_sticker")} aria-label="حالة الستيكر">
+              <option value="false">بدون ستيكر</option>
+              <option value="true">مع ستيكر</option>
+            </Select>
           </Field>
           <Field label="الحالة" error={errors.status?.message}>
             <Select {...register("status")} aria-label="حالة المادة">

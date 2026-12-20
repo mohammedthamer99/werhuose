@@ -1,6 +1,7 @@
 "use server";
 
 import { getActionUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { revalidateCompanies } from "@/lib/revalidate";
 import { createClient } from "@/lib/supabase/server";
 import { formatDbError } from "@/lib/utils";
@@ -15,6 +16,9 @@ export async function createCompanyAction(
 ): Promise<ActionResult<{ id: string }>> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
+  if (!hasPermission(user, "materials.create")) {
+    return { ok: false, message: "ليس لديك صلاحية إضافة الشركات" };
+  }
 
   const parsed = companySchema.safeParse(values);
   if (!parsed.success) {
@@ -49,8 +53,8 @@ export async function updateCompanyAction(
 ): Promise<ActionResult> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
-  if (user.role !== "admin") {
-    return { ok: false, message: "تعديل الشركات متاح للمدير فقط" };
+  if (!hasPermission(user, "materials.edit")) {
+    return { ok: false, message: "ليس لديك صلاحية تعديل الشركات" };
   }
 
   const parsed = companyUpdateSchema.safeParse(values);
@@ -78,8 +82,8 @@ export async function updateCompanyAction(
 export async function deleteCompanyAction(id: string): Promise<ActionResult> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
-  if (user.role !== "admin") {
-    return { ok: false, message: "حذف الشركات متاح للمدير فقط" };
+  if (!hasPermission(user, "materials.delete")) {
+    return { ok: false, message: "ليس لديك صلاحية حذف الشركات" };
   }
 
   try {

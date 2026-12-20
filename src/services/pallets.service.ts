@@ -1,9 +1,15 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getServiceRoleKey } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeArabic, todayISO } from "@/lib/utils";
+import type { Database } from "@/types/database.types";
 import type { Pallet, PalletStatus } from "@/types/domain";
 import type { Paginated } from "@/types/domain";
 import { companyNamesById, findCompanyIdsBySearch } from "./companies.service";
+
+type DbClient = SupabaseClient<Database>;
 
 export type PalletSort =
   | "location_asc"
@@ -25,6 +31,10 @@ export type PalletFilters = {
   pageSize?: number;
 };
 
+async function getPalletsClient() {
+  return getServiceRoleKey() ? createAdminClient() : createClient();
+}
+
 function addDays(date: string, days: number): string {
   const value = new Date(`${date}T00:00:00`);
   value.setDate(value.getDate() + days);
@@ -35,7 +45,7 @@ export async function listPallets(
   filters: PalletFilters = {},
 ): Promise<Paginated<Pallet>> {
   try {
-    const supabase = await createClient();
+    const supabase = await getPalletsClient();
     const page = Math.max(1, filters.page ?? 1);
     const pageSize = filters.pageSize ?? PAGE_SIZE;
     const from = (page - 1) * pageSize;
@@ -127,7 +137,7 @@ export async function listPallets(
       return { rows: [], total: 0, page: 1, pageSize, pageCount: 1 };
     }
 
-    const names = await companyNamesById();
+    const names = await companyNamesById(supabase);
     const rows: Pallet[] = (data ?? []).map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
@@ -151,9 +161,9 @@ export async function listPallets(
   }
 }
 
-export async function listAllPallets(): Promise<Pallet[]> {
+export async function listAllPallets(client?: DbClient): Promise<Pallet[]> {
   try {
-    const supabase = await createClient();
+    const supabase = client ?? (await getPalletsClient());
     const { data, error } = await supabase
       .from("pallets")
       .select("*")
@@ -162,7 +172,7 @@ export async function listAllPallets(): Promise<Pallet[]> {
       .order("level_number", { ascending: true });
 
     if (error) return [];
-    const names = await companyNamesById();
+    const names = await companyNamesById(supabase);
     return (data ?? []).map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
@@ -176,7 +186,7 @@ export async function getPalletByLocation(
   location: string,
 ): Promise<Pallet | null> {
   try {
-    const supabase = await createClient();
+    const supabase = await getPalletsClient();
     const { data, error } = await supabase
       .from("pallets")
       .select("*")
@@ -185,7 +195,7 @@ export async function getPalletByLocation(
 
     if (error || !data) return null;
 
-    const names = await companyNamesById();
+    const names = await companyNamesById(supabase);
     return {
       ...data,
       company_name: data.company_id ? names.get(data.company_id) ?? null : null,
@@ -197,7 +207,7 @@ export async function getPalletByLocation(
 
 export async function getExpiringPallets(limit = 8): Promise<Pallet[]> {
   try {
-    const supabase = await createClient();
+    const supabase = await getPalletsClient();
     const today = todayISO();
     const { data, error } = await supabase
       .from("pallets")
@@ -208,7 +218,7 @@ export async function getExpiringPallets(limit = 8): Promise<Pallet[]> {
       .limit(limit);
 
     if (error) return [];
-    const names = await companyNamesById();
+    const names = await companyNamesById(supabase);
     return (data ?? []).map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
@@ -230,7 +240,7 @@ export async function getPalletIndexForWarnings(): Promise<
   }[]
 > {
   try {
-    const supabase = await createClient();
+    const supabase = await getPalletsClient();
     const { data, error } = await supabase
       .from("pallets")
       .select(

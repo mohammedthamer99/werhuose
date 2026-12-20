@@ -1,27 +1,22 @@
-import {
-  Boxes,
-  Building2,
-  CalendarClock,
-  History,
-  Package,
-} from "lucide-react";
 import type { Metadata } from "next";
 import { GoogleSheetsButton } from "@/components/reports/google-sheets-button";
 import { ReportCard } from "@/components/reports/report-card";
 import { PageHeader } from "@/components/ui/page-header";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "التقارير" };
 
 export default async function ReportsPage() {
-  await requireAdmin();
+  const user = await requirePermission("reports.view");
+  const canExport = hasPermission(user, "reports.export");
 
   return (
     <div>
       <PageHeader
         title="التقارير"
         description="ملفات CSV جاهزة للفتح في Excel، وتُصدَّر من البيانات الحالية مباشرة."
-        actions={<GoogleSheetsButton />}
+        actions={canExport ? <GoogleSheetsButton /> : undefined}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -29,31 +24,31 @@ export default async function ReportsPage() {
           kind="inventory"
           title="تقرير المخزون"
           description="كل الباليتات مع المواقع والشركات والكميات والحالات وتواريخ الانتهاء."
-          icon={Boxes}
+          canExport={canExport}
         />
         <ReportCard
           kind="pieces"
           title="تقرير القطع"
           description="مواد قسم القطع مع أماكن التخزين والكميات والباتشات."
-          icon={Package}
+          canExport={canExport}
         />
         <ReportCard
           kind="activity"
           title="سجل العمليات"
           description="كامل الحركات المسجلة مع المستخدم والموقع والكمية المتبقية."
-          icon={History}
+          canExport={canExport}
         />
         <ReportCard
           kind="companies"
           title="تقرير الشركات"
           description="استخدام كل شركة من حيث عدد الباليتات والقطع وإجمالي الكميات."
-          icon={Building2}
+          canExport={canExport}
         />
         <ReportCard
           kind="expiring"
           title="المواد قريبة الانتهاء"
           description="الباليتات والقطع التي تنتهي خلال 30 يوماً أو انتهت فعلاً."
-          icon={CalendarClock}
+          canExport={canExport}
         />
       </div>
 

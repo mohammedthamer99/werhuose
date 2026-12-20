@@ -5,7 +5,8 @@ import { PiecesManager } from "@/components/pieces/pieces-manager";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import {
   firstParam,
   pageParam,
@@ -23,7 +24,10 @@ export default async function PiecesPage({
   searchParams: Promise<RawSearchParams>;
 }) {
   const params = await searchParams;
-  const user = await requireUser();
+  const user = await requirePermission("materials.view");
+  const canCreate = hasPermission(user, "materials.create");
+  const canEdit = hasPermission(user, "materials.edit");
+  const canDelete = hasPermission(user, "materials.delete");
   const q = firstParam(params, "q") ?? "";
   const company = firstParam(params, "company") ?? "all";
   const page = pageParam(params);
@@ -60,7 +64,9 @@ export default async function PiecesPage({
             rows={result.rows}
             companies={companies}
             palletIndex={palletIndex}
-            role={user.role}
+            canCreate={canCreate}
+            canEdit={canEdit}
+            canDelete={canDelete}
           />
           <Suspense fallback={null}>
             <Pagination

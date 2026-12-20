@@ -17,6 +17,18 @@ const optionalNonNegativeNumber = z.preprocess(
     .nullable(),
 );
 
+const optionalCartonPacking = z.preprocess(
+  (value) => {
+    if (value === "" || value === null || value === undefined) return null;
+    return Number(value);
+  },
+  z
+    .number({ message: "تعبئة الكرتون يجب أن تكون رقماً" })
+    .min(0, "تعبئة الكرتون لا يمكن أن تكون سالبة")
+    .max(1_000_000_000, "تعبئة الكرتون كبيرة جداً")
+    .nullable(),
+);
+
 const optionalDate = z.preprocess(
   (value) => (value === "" || value === null || value === undefined ? null : value),
   z
@@ -46,6 +58,11 @@ export const palletSchema = z
       .max(200, "اسم المادة طويل جداً"),
     batch_code: z.string().trim().max(100, "كود المادة طويل جداً").optional(),
     quantity: optionalNonNegativeNumber,
+    carton_packing: optionalCartonPacking,
+    has_sticker: z.preprocess(
+      (value) => value === true || value === "true",
+      z.boolean(),
+    ),
     status: z.enum(["normal", "hold", "ret"], { message: "حالة المادة غير صحيحة" }),
     expiry_date: optionalDate,
   })

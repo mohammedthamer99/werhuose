@@ -1,8 +1,18 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getServiceRoleKey } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeArabic, todayISO } from "@/lib/utils";
+import type { Database } from "@/types/database.types";
 import type { Paginated, Piece } from "@/types/domain";
 import { companyNamesById } from "./companies.service";
+
+type DbClient = SupabaseClient<Database>;
+
+async function getPiecesClient() {
+  return getServiceRoleKey() ? createAdminClient() : createClient();
+}
 
 export type PieceFilters = {
   q?: string;
@@ -15,7 +25,7 @@ export async function listPieces(
   filters: PieceFilters = {},
 ): Promise<Paginated<Piece>> {
   try {
-    const supabase = await createClient();
+    const supabase = await getPiecesClient();
     const page = Math.max(1, filters.page ?? 1);
     const pageSize = filters.pageSize ?? PAGE_SIZE;
     const from = (page - 1) * pageSize;
@@ -43,7 +53,7 @@ export async function listPieces(
     if (error) {
       return { rows: [], total: 0, page: 1, pageSize, pageCount: 1 };
     }
-    const names = await companyNamesById();
+    const names = await companyNamesById(supabase);
     const rows: Piece[] = (data ?? []).map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
@@ -66,16 +76,16 @@ export async function listPieces(
   }
 }
 
-export async function listAllPieces(): Promise<Piece[]> {
+export async function listAllPieces(client?: DbClient): Promise<Piece[]> {
   try {
-    const supabase = await createClient();
+    const supabase = client ?? (await getPiecesClient());
     const { data, error } = await supabase
       .from("pieces")
       .select("*")
       .order("item_name", { ascending: true });
 
     if (error) return [];
-    const names = await companyNamesById();
+    const names = await companyNamesById(supabase);
     return (data ?? []).map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
@@ -87,7 +97,7 @@ export async function listAllPieces(): Promise<Piece[]> {
 
 export async function getExpiringPieces(limit = 5): Promise<Piece[]> {
   try {
-    const supabase = await createClient();
+    const supabase = await getPiecesClient();
     const today = todayISO();
     const date = new Date(`${today}T00:00:00`);
     date.setDate(date.getDate() + 30);
@@ -102,7 +112,7 @@ export async function getExpiringPieces(limit = 5): Promise<Piece[]> {
       .limit(limit);
 
     if (error) return [];
-    const names = await companyNamesById();
+    const names = await companyNamesById(supabase);
     return (data ?? []).map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
@@ -118,7 +128,7 @@ export async function findPalletMatches(input: {
   companyName?: string | null;
 }) {
   try {
-    const supabase = await createClient();
+    const supabase = await getPiecesClient();
     const batch = (input.batchCode ?? "").trim();
     const item = (input.itemName ?? "").trim();
     if (!batch && !item) return [];

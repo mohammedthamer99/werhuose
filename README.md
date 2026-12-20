@@ -1,36 +1,69 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# مستودعي — نظام إدارة المستودع
 
-## Getting Started
+تطبيق Next.js لإدارة الباليتات والقطع والشركات وخريطة المستودع، مع قسم ستيكر
+لتسجيل الإنتاج اليومي، ولوحة تقارير وسجل عمليات، ونظام حسابات وصلاحيات دقيقة.
 
-First, run the development server:
+## التشغيل المحلي
 
 ```bash
+npm install
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+افتح `http://localhost:3000`. لا يوجد تسجيل ذاتي؛ يتم إنشاء الحسابات من صفحة
+«إدارة الحسابات» بواسطة مدير يملك صلاحية `accounts.create`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## متغيرات البيئة
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```env
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+```
 
-## Learn More
+- `SUPABASE_SERVICE_ROLE_KEY` يُستخدم على الخادم فقط لإنشاء الحسابات وتصدير
+  التقارير والترحيل، ولا يُرسل إلى المتصفح.
+- إعدادات Google Sheets اختيارية، وتُستخدم فقط بعد التحقق من صلاحية التصدير.
 
-To learn more about Next.js, take a look at the following resources:
+## إعداد قاعدة البيانات (إلزامي)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+نفّذ الملفات التالية بالترتيب من Supabase SQL Editor:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. `supabase/schema.sql` — المخطط الأساسي (لمشروع جديد فقط).
+2. `supabase/auth_permissions_enum.sql` — منفرداً في معاملة واحدة.
+3. `supabase/auth_permissions_schema.sql` — الحسابات والصلاحيات وسياسات RLS.
+4. `supabase/stickers_schema.sql` — جداول الستيكر وسياساتها.
 
-## Deploy on Vercel
+يجب تشغيل ملف enum منفرداً لأن PostgreSQL لا يسمح باستخدام قيمة enum جديدة في
+نفس المعاملة التي أضافتها. لا تترك قاعدة البيانات بسياسات مفتوحة أو وصول anon.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+بعد الترحيل يُرقّى الحساب الأصلي `admin0@gmail.com` إلى `super_admin`، ويصبح
+تسجيل الدخول باسم المستخدم `admin0` مع كلمة المرور الحالية.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## الصلاحيات
+
+- `super_admin`: جميع الصلاحيات، ولا يمكن لحساب آخر تعديل صلاحياته أو تعطيله.
+- `admin`: يدير الموظفين فقط، ولا يمنح صلاحيات تتجاوز صلاحياته.
+- `employee`: لا يرى إلا ما مُنح له صراحةً.
+
+الصلاحيات مفروضة في الواجهة، وفي Server Actions، وفي قاعدة البيانات عبر RLS
+ودوال RPC الآمنة. تشمل الصلاحيات: لوحة التحكم، المواد، المخزون، الستيكر
+(بما فيها السجلات السابقة والموظفون)، سجل العمليات، التقارير، الحسابات،
+والإعدادات.
+
+## التحقق
+
+```bash
+npm run typecheck
+npx eslint src tests --quiet
+npm test
+npm run build
+```
+
+## ملاحظات تشغيلية
+
+- تعطيل الحساب يمنع الدخول فوراً مع الاحتفاظ ببياناته؛ لا يوجد حذف حسابات.
+- كل عمليات الحسابات والصلاحيات تُسجَّل في `activity_logs`.
+- تصدير التقارير وسحب Google Sheets يحتاج صلاحية تصدير مناسبة، ويُنفَّذ على
+  الخادم فقط.

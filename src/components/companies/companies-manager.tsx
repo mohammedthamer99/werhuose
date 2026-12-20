@@ -27,10 +27,18 @@ import type { CompanyUsage } from "@/services/companies.service";
 
 export function CompaniesManager({
   rows,
-  role,
+  canCreate = false,
+  canEdit = false,
+  canDelete = false,
+  canViewInventory = false,
+  canViewPieces = false,
 }: {
   rows: CompanyUsage[];
-  role: "admin" | "employee";
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canViewInventory?: boolean;
+  canViewPieces?: boolean;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -100,6 +108,7 @@ export function CompaniesManager({
 
   return (
     <>
+      {canCreate ? (
       <div className="border-b border-line p-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative flex-1">
@@ -126,6 +135,7 @@ export function CompaniesManager({
           <p className="mt-1.5 text-[11px] font-semibold text-danger">{addError}</p>
         ) : null}
       </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <p className="text-xs font-semibold text-muted">
@@ -174,37 +184,45 @@ export function CompaniesManager({
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2">
-                        <Link
-                          href={`/inventory?company=${company.id}`}
-                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand hover:underline"
-                        >
-                          المخزون
-                          <ExternalLink className="size-3" />
-                        </Link>
-                        <Link
-                          href={`/pieces?company=${company.id}`}
-                          className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-purple hover:underline"
-                        >
-                          القطع
-                          <ExternalLink className="size-3" />
-                        </Link>
+                        {canViewInventory ? (
+                          <Link
+                            href={`/inventory?company=${company.id}`}
+                            className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand hover:underline"
+                          >
+                            المخزون
+                            <ExternalLink className="size-3" />
+                          </Link>
+                        ) : null}
+                        {canViewPieces ? (
+                          <Link
+                            href={`/pieces?company=${company.id}`}
+                            className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-purple hover:underline"
+                          >
+                            القطع
+                            <ExternalLink className="size-3" />
+                          </Link>
+                        ) : null}
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
-                      {role === "admin" ? (
+                      {canEdit || canDelete ? (
                         <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="icon" onClick={() => openEdit(company)} aria-label="تعديل">
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="text-danger hover:bg-danger-soft"
-                            onClick={() => setDeleting(company)}
-                            aria-label="حذف"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
+                          {canEdit ? (
+                            <Button variant="ghost" size="icon" onClick={() => openEdit(company)} aria-label="تعديل">
+                              <Pencil className="size-3.5" />
+                            </Button>
+                          ) : null}
+                          {canDelete ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="text-danger hover:bg-danger-soft"
+                              onClick={() => setDeleting(company)}
+                              aria-label="حذف"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          ) : null}
                         </div>
                       ) : (
                         <span className="text-[10px] text-muted">—</span>
@@ -228,30 +246,38 @@ export function CompaniesManager({
                       {formatNumber(company.total_quantity)}
                     </p>
                   </div>
-                  {role === "admin" ? (
+                  {canEdit || canDelete ? (
                     <div className="flex gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => openEdit(company)} aria-label="تعديل">
-                        <Pencil className="size-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-danger hover:bg-danger-soft"
-                        onClick={() => setDeleting(company)}
-                        aria-label="حذف"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
+                      {canEdit ? (
+                        <Button variant="ghost" size="icon" onClick={() => openEdit(company)} aria-label="تعديل">
+                          <Pencil className="size-3.5" />
+                        </Button>
+                      ) : null}
+                      {canDelete ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-danger hover:bg-danger-soft"
+                          onClick={() => setDeleting(company)}
+                          aria-label="حذف"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
                 <div className="mt-2 flex gap-3 text-[11px] font-semibold">
-                  <Link href={`/inventory?company=${company.id}`} className="text-brand">
-                    عرض المخزون
-                  </Link>
-                  <Link href={`/pieces?company=${company.id}`} className="text-purple">
-                    عرض القطع
-                  </Link>
+                  {canViewInventory ? (
+                    <Link href={`/inventory?company=${company.id}`} className="text-brand">
+                      عرض المخزون
+                    </Link>
+                  ) : null}
+                  {canViewPieces ? (
+                    <Link href={`/pieces?company=${company.id}`} className="text-purple">
+                      عرض القطع
+                    </Link>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -259,6 +285,7 @@ export function CompaniesManager({
         </>
       )}
 
+      {canEdit ? (
       <Dialog
         open={Boolean(editing)}
         onClose={() => setEditing(null)}
@@ -284,6 +311,7 @@ export function CompaniesManager({
           />
         </Field>
       </Dialog>
+      ) : null}
 
       <ConfirmDialog
         open={Boolean(deleting)}

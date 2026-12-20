@@ -2,13 +2,19 @@ import type { Metadata } from "next";
 import { CompaniesManager } from "@/components/companies/companies-manager";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { listCompaniesWithUsage } from "@/services/companies.service";
 
 export const metadata: Metadata = { title: "الشركات" };
 
 export default async function CompaniesPage() {
-  const user = await requireUser();
+  const user = await requirePermission("materials.view");
+  const canCreate = hasPermission(user, "materials.create");
+  const canEdit = hasPermission(user, "materials.edit");
+  const canDelete = hasPermission(user, "materials.delete");
+  const canViewInventory = hasPermission(user, "inventory.view");
+  const canViewPieces = hasPermission(user, "materials.view");
   const companies = await listCompaniesWithUsage();
 
   return (
@@ -18,13 +24,15 @@ export default async function CompaniesPage() {
         description="إدارة أسماء الشركات وربطها بالباليتات والقطع، مع ملخص الاستخدام."
       />
       <Card>
-        <CompaniesManager rows={companies} role={user.role} />
+        <CompaniesManager
+          rows={companies}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          canViewInventory={canViewInventory}
+          canViewPieces={canViewPieces}
+        />
       </Card>
-      {user.role !== "admin" ? (
-        <p className="mt-3 text-[11px] text-muted">
-          يمكنك إضافة الشركات، أما التعديل والحذف فمتاحان للمدير.
-        </p>
-      ) : null}
     </div>
   );
 }

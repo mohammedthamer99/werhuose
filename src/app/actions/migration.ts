@@ -1,6 +1,7 @@
 "use server";
 
 import { getActionUser } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import type { MigrationPreview } from "@/lib/migration/legacy";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import {
@@ -14,13 +15,13 @@ import type { ActionResult, SessionUser } from "@/types/domain";
 
 const MAX_FILE_SIZE = 15 * 1024 * 1024;
 
-async function requireAdminUser(): Promise<
+async function requireSettingsEditor(): Promise<
   { user: SessionUser } | { error: string }
 > {
   const user = await getActionUser();
   if (!user) return { error: "انتهت الجلسة، أعد تسجيل الدخول" } as const;
-  if (user.role !== "admin") {
-    return { error: "هذه العملية متاحة للمدير فقط" } as const;
+  if (!hasPermission(user, "settings.edit")) {
+    return { error: "ليس لديك صلاحية تعديل الإعدادات" } as const;
   }
   return { user } as const;
 }
@@ -28,7 +29,7 @@ async function requireAdminUser(): Promise<
 export async function previewMigrationAction(
   text: string,
 ): Promise<ActionResult<MigrationPreview>> {
-  const auth = await requireAdminUser();
+  const auth = await requireSettingsEditor();
   if ("error" in auth) return { ok: false, message: auth.error };
   if (!text.trim()) return { ok: false, message: "الملف فارغ" };
   if (text.length > MAX_FILE_SIZE) {
@@ -49,7 +50,7 @@ export async function previewMigrationAction(
 export async function importMigrationAction(
   text: string,
 ): Promise<ActionResult<MigrationImportReport>> {
-  const auth = await requireAdminUser();
+  const auth = await requireSettingsEditor();
   if ("error" in auth) return { ok: false, message: auth.error };
   if (!text.trim()) return { ok: false, message: "الملف فارغ" };
   if (text.length > MAX_FILE_SIZE) {
@@ -74,7 +75,7 @@ export async function importMigrationAction(
 export async function exportBackupAction(): Promise<
   ActionResult<{ filename: string; backup: DatabaseBackup }>
 > {
-  const auth = await requireAdminUser();
+  const auth = await requireSettingsEditor();
   if ("error" in auth) return { ok: false, message: auth.error };
 
   try {

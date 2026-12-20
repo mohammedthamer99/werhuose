@@ -7,6 +7,7 @@ import type {
   ProfileRow,
   UserRole,
 } from "./database.types";
+import type { PermissionKey } from "@/lib/permissions";
 
 export type { PalletStatus, UserRole, ActionType, Json } from "./database.types";
 
@@ -40,9 +41,10 @@ export type ActivityLog = {
 
 export type SessionUser = {
   id: string;
-  email: string;
+  username: string;
   full_name: string;
   role: UserRole;
+  permissions: PermissionKey[];
 };
 
 export type DashboardStats = {
@@ -82,6 +84,7 @@ export const STATUS_LABELS: Record<PalletStatus, string> = {
 };
 
 export const ROLE_LABELS: Record<UserRole, string> = {
+  super_admin: "مدير النظام",
   admin: "مدير",
   employee: "موظف",
 };
@@ -98,6 +101,12 @@ export const ACTION_LABELS: Record<string, string> = {
   company_in: "إضافة شركة",
   company_edit: "تعديل شركة",
   company_delete: "حذف شركة",
+  account_create: "إنشاء حساب",
+  account_edit: "تعديل حساب",
+  account_permissions: "تعديل صلاحيات حساب",
+  account_disable: "تعطيل حساب",
+  account_enable: "تفعيل حساب",
+  account_password_reset: "إعادة تعيين كلمة مرور",
 };
 
 export const ACTION_OPTIONS = Object.entries(ACTION_LABELS).map(

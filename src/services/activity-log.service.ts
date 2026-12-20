@@ -1,8 +1,12 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeArabic } from "@/lib/utils";
+import type { Database } from "@/types/database.types";
 import type { ActivityLog, Paginated } from "@/types/domain";
 import { findCompanyIdsBySearch } from "./companies.service";
+
+type DbClient = SupabaseClient<Database>;
 
 export type ActivityFilters = {
   q?: string;
@@ -31,9 +35,10 @@ async function attachNames(
     legacy_key: string | null;
     created_at: string;
   }[],
+  client?: DbClient,
 ): Promise<ActivityLog[]> {
   try {
-    const supabase = await createClient();
+    const supabase = client ?? (await createClient());
     const companyIds = [
       ...new Set(rows.map((row) => row.company_id).filter(Boolean)),
     ] as string[];
@@ -46,7 +51,7 @@ async function attachNames(
         ? supabase.from("companies").select("id, name").in("id", companyIds)
         : Promise.resolve({ data: [], error: null }),
       userIds.length > 0
-        ? supabase.from("profiles").select("id, full_name").in("id", userIds)
+        ? supabase.from("profile_directory").select("id, full_name").in("id", userIds)
         : Promise.resolve({ data: [], error: null }),
     ]);
 
@@ -162,9 +167,10 @@ export async function getRecentActivity(limit = 7): Promise<ActivityLog[]> {
 
 export async function listAllActivityForExport(
   filters: ActivityFilters = {},
+  client?: DbClient,
 ): Promise<ActivityLog[]> {
   try {
-    const supabase = await createClient();
+    const supabase = client ?? (await createClient());
     let query = supabase.from("activity_logs").select("*");
 
     if (filters.action && filters.action !== "all") {
@@ -185,7 +191,7 @@ export async function listAllActivityForExport(
       .limit(5000);
 
     if (error) return [];
-    return attachNames(data ?? []);
+    return attachNames(data ?? [], supabase);
   } catch {
     return [];
   }

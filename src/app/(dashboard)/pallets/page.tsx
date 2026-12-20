@@ -7,6 +7,8 @@ import { InventoryTable } from "@/components/inventory/inventory-table";
 import { AddPalletButton } from "@/components/pallets/add-pallet-button";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
+import { requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { Pagination } from "@/components/ui/pagination";
 import {
   firstParam,
@@ -41,6 +43,10 @@ export default async function PalletsPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
+  const user = await requirePermission("inventory.view");
+  const canCreate = hasPermission(user, "inventory.create");
+  const canEdit = hasPermission(user, "inventory.edit");
+  const canDelete = hasPermission(user, "inventory.delete");
   const params = await searchParams;
   const q = firstParam(params, "q") ?? "";
   const status = pick(firstParam(params, "status"), STATUSES, "all");
@@ -68,7 +74,9 @@ export default async function PalletsPage({
               <Map className="size-4" />
               خريطة المستودع
             </Link>
-            <AddPalletButton companies={companies.map((item) => item.name)} />
+            {canCreate ? (
+              <AddPalletButton companies={companies.map((item) => item.name)} />
+            ) : null}
           </>
         }
       />
@@ -93,7 +101,12 @@ export default async function PalletsPage({
               خريطة المستودع
             </Link>
           </div>
-          <InventoryTable rows={result.rows} companies={companies} />
+          <InventoryTable
+            rows={result.rows}
+            companies={companies}
+            canEdit={canEdit}
+            canDelete={canDelete}
+          />
           <Suspense fallback={null}>
             <Pagination
               page={result.page}

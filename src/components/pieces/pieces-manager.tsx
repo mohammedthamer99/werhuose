@@ -20,12 +20,16 @@ export function PiecesManager({
   rows,
   companies,
   palletIndex,
-  role,
+  canCreate = false,
+  canEdit = false,
+  canDelete = false,
 }: {
   rows: Piece[];
   companies: Company[];
   palletIndex: PalletWarningSource[];
-  role: "admin" | "employee";
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -64,10 +68,12 @@ export function PiecesManager({
         <p className="text-xs font-semibold text-muted">
           {formatNumber(rows.length)} قطعة في هذه الصفحة
         </p>
-        <Button size="sm" onClick={openAdd}>
-          <Plus className="size-4" />
-          إضافة قطعة
-        </Button>
+        {canCreate ? (
+          <Button size="sm" onClick={openAdd}>
+            <Plus className="size-4" />
+            إضافة قطعة
+          </Button>
+        ) : null}
       </div>
 
       {rows.length === 0 ? (
@@ -76,10 +82,12 @@ export function PiecesManager({
           title="لا توجد قطع"
           description="ابدأ بإضافة قطعة جديدة أو عدّل كلمة البحث."
           action={
-            <Button size="sm" onClick={openAdd}>
-              <Plus className="size-4" />
-              إضافة قطعة
-            </Button>
+            canCreate ? (
+              <Button size="sm" onClick={openAdd}>
+                <Plus className="size-4" />
+                إضافة قطعة
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -124,10 +132,12 @@ export function PiecesManager({
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => openEdit(piece)} aria-label="تعديل">
-                          <Pencil className="size-3.5" />
-                        </Button>
-                        {role === "admin" ? (
+                        {canEdit ? (
+                          <Button variant="ghost" size="icon" onClick={() => openEdit(piece)} aria-label="تعديل">
+                            <Pencil className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        {canDelete ? (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -165,37 +175,43 @@ export function PiecesManager({
                     <span className="font-mono" dir="ltr">{piece.batch_code}</span>
                   ) : null}
                 </div>
-                <div className="mt-2 flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => openEdit(piece)}>
-                    <Pencil className="size-3.5" />
-                    تعديل
-                  </Button>
-                  {role === "admin" ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger hover:bg-danger-soft"
-                      onClick={() => setDeleting(piece)}
-                    >
-                      <Trash2 className="size-3.5" />
-                      حذف
-                    </Button>
-                  ) : null}
-                </div>
+                {canEdit || canDelete ? (
+                  <div className="mt-2 flex gap-2">
+                    {canEdit ? (
+                      <Button variant="outline" size="sm" onClick={() => openEdit(piece)}>
+                        <Pencil className="size-3.5" />
+                        تعديل
+                      </Button>
+                    ) : null}
+                    {canDelete ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-danger hover:bg-danger-soft"
+                        onClick={() => setDeleting(piece)}
+                      >
+                        <Trash2 className="size-3.5" />
+                        حذف
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
         </>
       )}
 
+      {canCreate || canEdit ? (
       <PieceFormDialog
         open={formOpen}
         onClose={() => setFormOpen(false)}
         companies={companies}
         initial={editing}
         palletIndex={palletIndex}
-        onSaved={() => router.refresh()}
-      />
+          onSaved={() => router.refresh()}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={Boolean(deleting)}

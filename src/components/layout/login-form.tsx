@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, Loader2, LockKeyhole, Mail } from "lucide-react";
+import { Eye, EyeOff, Loader2, LockKeyhole, UserRound } from "lucide-react";
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { loginAction, type LoginState } from "@/app/actions/auth";
@@ -27,16 +27,18 @@ export function LoginForm() {
   return (
     <form action={formAction} className="space-y-4">
       <div>
-        <Label htmlFor="email">البريد الإلكتروني</Label>
+        <Label htmlFor="username">اسم المستخدم</Label>
         <div className="relative">
-          <Mail className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+          <UserRound className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <Input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="name@company.com"
-            defaultValue={state.email}
+            id="username"
+            name="username"
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="admin0"
+            defaultValue={state.username}
             required
             dir="ltr"
             className="pr-9 text-left"
@@ -81,7 +83,8 @@ export function LoginForm() {
       <SubmitButton />
 
       <p className="text-center text-[11px] leading-5 text-muted">
-        لا يوجد تسجيل ذاتي. يتم إنشاء الحسابات من قِبل مدير النظام فقط.
+        لا يوجد تسجيل ذاتي. يتم إنشاء الحسابات من قسم «إدارة الحسابات» بواسطة
+        الحسابات المصرّح لها فقط.
       </p>
     </form>
   );

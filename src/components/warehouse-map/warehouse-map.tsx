@@ -27,9 +27,15 @@ const cellTone: Record<string, string> = {
 export function WarehouseMap({
   pallets,
   companies,
+  canCreate = false,
+  canEdit = false,
+  canDelete = false,
 }: {
   pallets: Pallet[];
   companies: Company[];
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }) {
   const router = useRouter();
   const [row, setRow] = useState("A");
@@ -106,14 +112,16 @@ export function WarehouseMap({
                 })}
               </div>
             </div>
-            <Button
-              onClick={() =>
-                setAddLocation({ row, position: 1, level: activeLevel })
-              }
-            >
-              <Plus className="size-4" />
-              إضافة باليت
-            </Button>
+            {canCreate ? (
+              <Button
+                onClick={() =>
+                  setAddLocation({ row, position: 1, level: activeLevel })
+                }
+              >
+                <Plus className="size-4" />
+                إضافة باليت
+              </Button>
+            ) : null}
           </div>
         </div>
 
@@ -169,11 +177,13 @@ export function WarehouseMap({
                     type="button"
                     onClick={() => {
                       if (pallet) setSelected(pallet);
-                      else setAddLocation({ row, position, level: activeLevel });
+                      else if (canCreate) {
+                        setAddLocation({ row, position, level: activeLevel });
+                      }
                     }}
                     title={
                       pallet
-                        ? `${code} — ${pallet.item_name}${pallet.company_name ? ` — ${pallet.company_name}` : ""}`
+                        ? `${code} — ${pallet.item_name}${pallet.company_name ? ` — ${pallet.company_name}` : ""}${pallet.has_sticker ? " — مع ستيكر" : ""}`
                         : `${code} — فارغ`
                     }
                     className={cn(
@@ -184,6 +194,11 @@ export function WarehouseMap({
                     )}
                   >
                     {position}
+                    {pallet?.has_sticker ? (
+                      <span className="absolute left-0.5 top-0.5 rounded bg-purple px-1 text-[7px] font-bold leading-3 text-white">
+                        ستيكر
+                      </span>
+                    ) : null}
                     {pallet ? (
                       <span className="absolute bottom-1 max-w-[85%] truncate text-[7px] font-medium opacity-80">
                         {pallet.item_name}
@@ -221,8 +236,11 @@ export function WarehouseMap({
         companies={companyNames}
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
+        canEdit={canEdit}
+        canDelete={canDelete}
       />
 
+      {canCreate ? (
       <PalletFormDialog
         key={
           addLocation
@@ -233,10 +251,11 @@ export function WarehouseMap({
         onClose={() => setAddLocation(null)}
         companies={companyNames}
         defaultLocation={addLocation ?? undefined}
-        onSaved={() => {
-          router.refresh();
-        }}
-      />
+          onSaved={() => {
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

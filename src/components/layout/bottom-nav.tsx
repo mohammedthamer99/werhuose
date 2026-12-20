@@ -3,7 +3,7 @@
 import { Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { NAV_ITEMS } from "@/components/layout/nav-items";
+import { canSeeNavItem, NAV_ITEMS } from "@/components/layout/nav-items";
 import { cn } from "@/lib/utils";
 import type { SessionUser } from "@/types/domain";
 
@@ -19,9 +19,7 @@ export function BottomNav({
   onOpenMenu: () => void;
 }) {
   const pathname = usePathname();
-  const items = NAV_ITEMS.filter(
-    (item) => !item.adminOnly || user.role === "admin",
-  );
+  const items = NAV_ITEMS.filter((item) => canSeeNavItem(item, user));
   const primary = items.slice(0, 5);
   const rest = items.slice(5);
   const moreActive = rest.some((item) => isActive(pathname, item.href));

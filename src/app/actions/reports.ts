@@ -1,6 +1,7 @@
 "use server";
 
 import { getActionUser } from "@/lib/auth";
+import { hasAnyPermission, hasPermission } from "@/lib/permissions";
 import type { ActionResult } from "@/types/domain";
 import { pushInventoryToGoogleSheet } from "@/services/google-sheets.service";
 import {
@@ -24,8 +25,12 @@ export async function exportReportAction(
 ): Promise<ActionResult<ReportFile>> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
-  if (user.role !== "admin") {
-    return { ok: false, message: "التقارير متاحة للمدير فقط" };
+  const allowed =
+    kind === "activity"
+      ? hasAnyPermission(user, ["activity_log.export", "reports.export"])
+      : hasPermission(user, "reports.export");
+  if (!allowed) {
+    return { ok: false, message: "ليس لديك صلاحية تصدير هذا التقرير" };
   }
 
   try {
@@ -57,8 +62,8 @@ export async function pushInventoryToSheetAction(): Promise<
 > {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
-  if (user.role !== "admin") {
-    return { ok: false, message: "التقارير متاحة للمدير فقط" };
+  if (!hasAnyPermission(user, ["inventory.export", "reports.export"])) {
+    return { ok: false, message: "ليس لديك صلاحية سحب الكشف إلى Google Sheets" };
   }
 
   try {

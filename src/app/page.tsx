@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
+import { getSessionUser } from "@/lib/auth";
+import { landingPathFor } from "@/lib/permissions";
 
-export default function HomePage() {
-  redirect("/dashboard");
+export default async function HomePage() {
+  const user = await getSessionUser();
+  redirect(user ? landingPathFor(user) : "/login");
 }

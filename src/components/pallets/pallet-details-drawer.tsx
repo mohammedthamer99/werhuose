@@ -30,6 +30,7 @@ import { formatDateTime, formatQuantity } from "@/lib/utils";
 import type { Pallet } from "@/types/domain";
 import { PalletFormDialog } from "./pallet-form-dialog";
 import { StatusBadge } from "./status-badge";
+import { StickerBadge } from "./sticker-badge";
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -45,11 +46,15 @@ export function PalletDetailsDrawer({
   companies,
   open,
   onClose,
+  canEdit = true,
+  canDelete = true,
 }: {
   pallet: Pallet | null;
   companies: string[];
   open: boolean;
   onClose: () => void;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -166,36 +171,44 @@ export function PalletDetailsDrawer({
         description={pallet.item_name}
         footer={
           <>
-            <Button variant="outline" onClick={() => setEditOpen(true)}>
-              <Pencil className="size-4" />
-              تعديل
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setWithdrawQty("");
-                setWithdrawOpen(true);
-              }}
-            >
-              <PackageMinus className="size-4" />
-              سحب كمية
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setMoveRow(pallet.row_code);
-                setMovePos(String(pallet.position_number));
-                setMoveLevel(String(pallet.level_number));
-                setMoveOpen(true);
-              }}
-            >
-              <ArrowLeftRight className="size-4" />
-              نقل
-            </Button>
-            <Button variant="danger" onClick={() => setClearOpen(true)}>
-              <Trash2 className="size-4" />
-              إخلاء
-            </Button>
+            {canEdit ? (
+              <Button variant="outline" onClick={() => setEditOpen(true)}>
+                <Pencil className="size-4" />
+                تعديل
+              </Button>
+            ) : null}
+            {canEdit ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setWithdrawQty("");
+                  setWithdrawOpen(true);
+                }}
+              >
+                <PackageMinus className="size-4" />
+                سحب كمية
+              </Button>
+            ) : null}
+            {canEdit ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setMoveRow(pallet.row_code);
+                  setMovePos(String(pallet.position_number));
+                  setMoveLevel(String(pallet.level_number));
+                  setMoveOpen(true);
+                }}
+              >
+                <ArrowLeftRight className="size-4" />
+                نقل
+              </Button>
+            ) : null}
+            {canDelete ? (
+              <Button variant="danger" onClick={() => setClearOpen(true)}>
+                <Trash2 className="size-4" />
+                إخلاء
+              </Button>
+            ) : null}
           </>
         }
       >
@@ -205,6 +218,7 @@ export function PalletDetailsDrawer({
             {pallet.location_code}
           </span>
           <StatusBadge status={pallet.status} />
+          {pallet.has_sticker ? <StickerBadge /> : null}
           <ExpiryBadge expiry={pallet.expiry_date} />
         </div>
 
@@ -216,6 +230,14 @@ export function PalletDetailsDrawer({
           </DetailRow>
           <DetailRow label="الكمية الحالية">
             {quantity === null ? "غير مسجلة" : formatQuantity(quantity)}
+          </DetailRow>
+          <DetailRow label="الستيكر">
+            {pallet.has_sticker ? "مع ستيكر" : "بدون ستيكر"}
+          </DetailRow>
+          <DetailRow label="تعبئة الكرتون">
+            {pallet.carton_packing === null
+              ? "—"
+              : `${formatQuantity(pallet.carton_packing)} قطعة`}
           </DetailRow>
           <DetailRow label="تاريخ الانتهاء">
             <ExpiryBadge expiry={pallet.expiry_date} />
@@ -230,17 +252,19 @@ export function PalletDetailsDrawer({
         </p>
       </Drawer>
 
-      <PalletFormDialog
-        open={editOpen}
+      {canEdit ? (
+        <PalletFormDialog
+          open={editOpen}
         onClose={() => setEditOpen(false)}
         companies={companies}
         initial={pallet}
-        onSaved={() => {
-          setEditOpen(false);
-          router.refresh();
-          onClose();
-        }}
-      />
+          onSaved={() => {
+            setEditOpen(false);
+            router.refresh();
+            onClose();
+          }}
+        />
+      ) : null}
 
       <Dialog
         open={withdrawOpen}

@@ -1,6 +1,6 @@
-"use server";
-
 import { google } from "googleapis";
+import { getSessionUser } from "@/lib/auth";
+import { hasAnyPermission } from "@/lib/permissions";
 import { buildInventoryRows } from "@/services/reports.service";
 
 const SCOPES = ["https://www.googleapis.com/auth/spreadsheets"];
@@ -36,6 +36,20 @@ type ColorRequest = {
 };
 
 export async function GET() {
+  const user = await getSessionUser();
+  if (!user) {
+    return new Response(
+      JSON.stringify({ ok: false, message: "يجب تسجيل الدخول" }),
+      { status: 401, headers: { "Content-Type": "application/json" } },
+    );
+  }
+  if (!hasAnyPermission(user, ["inventory.export", "reports.export"])) {
+    return new Response(
+      JSON.stringify({ ok: false, message: "ليس لديك صلاحية تصدير المخزون" }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
   try {
     // Build inventory rows (6 columns: material, batch, quantity, status, expiry, location)
     const rows = (await buildInventoryRows()).map((row) =>

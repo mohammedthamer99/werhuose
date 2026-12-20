@@ -5,14 +5,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { ACTION_OPTIONS, type Company, type Profile } from "@/types/domain";
+import { ACTION_OPTIONS, type Company } from "@/types/domain";
 
 export function ActivityFilters({
   companies,
   users,
 }: {
   companies: Company[];
-  users: Profile[];
+  users: { id: string; full_name: string }[];
 }) {
   const router = useRouter();
   const pathname = usePathname();

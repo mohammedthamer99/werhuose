@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Logo } from "@/components/layout/logo";
-import { NAV_ITEMS } from "@/components/layout/nav-items";
+import { canSeeNavItem, NAV_ITEMS } from "@/components/layout/nav-items";
 import { cn } from "@/lib/utils";
 import type { SessionUser } from "@/types/domain";
 import { ROLE_LABELS } from "@/types/domain";
@@ -19,9 +19,7 @@ export function Sidebar({
   onClose: () => void;
 }) {
   const pathname = usePathname();
-  const items = NAV_ITEMS.filter(
-    (item) => !item.adminOnly || user.role === "admin",
-  );
+  const items = NAV_ITEMS.filter((item) => canSeeNavItem(item, user));
 
   return (
     <>

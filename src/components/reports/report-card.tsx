@@ -1,8 +1,15 @@
 "use client";
 
-import { Download, Loader2 } from "lucide-react";
+import {
+  Boxes,
+  Building2,
+  CalendarClock,
+  Download,
+  History,
+  Loader2,
+  Package,
+} from "lucide-react";
 import { useState } from "react";
-import type { LucideIcon } from "lucide-react";
 import { exportReportAction } from "@/app/actions/reports";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -10,17 +17,26 @@ import { downloadCsv } from "@/lib/download";
 
 type ReportKind = "inventory" | "pieces" | "activity" | "companies" | "expiring";
 
+const REPORT_ICONS = {
+  inventory: Boxes,
+  pieces: Package,
+  activity: History,
+  companies: Building2,
+  expiring: CalendarClock,
+} as const;
+
 export function ReportCard({
   kind,
   title,
   description,
-  icon: Icon,
+  canExport = false,
 }: {
   kind: ReportKind;
   title: string;
   description: string;
-  icon: LucideIcon;
+  canExport?: boolean;
 }) {
+  const Icon = REPORT_ICONS[kind];
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
 
@@ -47,16 +63,22 @@ export function ReportCard({
       </div>
       <h3 className="mt-3 text-sm font-bold text-ink">{title}</h3>
       <p className="mt-1 flex-1 text-xs leading-6 text-muted">{description}</p>
-      <Button
-        variant="outline"
-        size="sm"
-        className="mt-3 self-start"
-        onClick={handleExport}
-        disabled={loading}
-      >
-        {loading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-        تنزيل CSV
-      </Button>
+      {canExport ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-3 self-start"
+          onClick={handleExport}
+          disabled={loading}
+        >
+          {loading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+          تنزيل CSV
+        </Button>
+      ) : (
+        <p className="mt-3 text-[10px] text-muted">
+          تصدير التقارير يتطلب صلاحية تصدير التقارير.
+        </p>
+      )}
     </div>
   );
 }

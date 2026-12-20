@@ -6,7 +6,7 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-export type UserRole = "admin" | "employee";
+export type UserRole = "super_admin" | "admin" | "employee";
 export type PalletStatus = "normal" | "hold" | "ret";
 
 export type ActionType =
@@ -20,15 +20,35 @@ export type ActionType =
   | "piece_delete"
   | "company_in"
   | "company_edit"
-  | "company_delete";
+  | "company_delete"
+  | "account_create"
+  | "account_edit"
+  | "account_permissions"
+  | "account_disable"
+  | "account_enable"
+  | "account_password_reset";
 
 export type ProfileRow = {
   id: string;
+  username: string;
+  auth_email: string | null;
   full_name: string;
   role: UserRole;
+  is_active: boolean;
+  permissions: string[];
+  last_login_at: string | null;
+  created_by: string | null;
+  updated_by: string | null;
   created_at: string;
   updated_at: string;
-}
+};
+
+export type ProfileDirectoryRow = {
+  id: string;
+  username: string;
+  full_name: string;
+  role: UserRole;
+};
 
 export type CompanyRow = {
   id: string;
@@ -47,6 +67,8 @@ export type PalletRow = {
   item_name: string;
   batch_code: string | null;
   quantity: number | null;
+  carton_packing: number | null;
+  has_sticker: boolean;
   status: PalletStatus;
   expiry_date: string | null;
   legacy_key: string | null;
@@ -74,6 +96,29 @@ export type PieceRow = {
   created_by: string | null;
   updated_by: string | null;
 }
+
+export type StickerEmployeeRow = {
+  id: string;
+  full_name: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StickerProductionRecordRow = {
+  id: string;
+  employee_id: string;
+  material_name: string;
+  batch_code: string;
+  quantity: number;
+  production_date: string;
+  created_by: string | null;
+  created_by_name: string | null;
+  updated_by: string | null;
+  updated_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
 export type ActivityLogRow = {
   id: string;
@@ -105,14 +150,28 @@ export type Database = {
         ProfileRow,
         {
           id: string;
+          username: string;
+          auth_email?: string | null;
           full_name?: string;
           role?: UserRole;
+          is_active?: boolean;
+          permissions?: string[];
+          last_login_at?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
           created_at?: string;
           updated_at?: string;
         },
         {
+          username?: string;
+          auth_email?: string | null;
           full_name?: string;
           role?: UserRole;
+          is_active?: boolean;
+          permissions?: string[];
+          last_login_at?: string | null;
+          created_by?: string | null;
+          updated_by?: string | null;
           updated_at?: string;
         }
       >;
@@ -140,6 +199,8 @@ export type Database = {
           item_name: string;
           batch_code?: string | null;
           quantity?: number | null;
+          carton_packing?: number | null;
+          has_sticker?: boolean;
           status?: PalletStatus;
           expiry_date?: string | null;
           legacy_key?: string | null;
@@ -157,6 +218,8 @@ export type Database = {
           item_name?: string;
           batch_code?: string | null;
           quantity?: number | null;
+          carton_packing?: number | null;
+          has_sticker?: boolean;
           status?: PalletStatus;
           expiry_date?: string | null;
           legacy_key?: string | null;
@@ -214,8 +277,55 @@ export type Database = {
         },
         never
       >;
+      sticker_employees: TableDefinition<
+        StickerEmployeeRow,
+        {
+          id?: string;
+          full_name: string;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        },
+        {
+          full_name?: string;
+          is_active?: boolean;
+          updated_at?: string;
+        }
+      >;
+      sticker_production_records: TableDefinition<
+        StickerProductionRecordRow,
+        {
+          id?: string;
+          employee_id: string;
+          material_name: string;
+          batch_code: string;
+          quantity: number;
+          production_date?: string;
+          created_by?: string | null;
+          created_by_name?: string | null;
+          updated_by?: string | null;
+          updated_by_name?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        },
+        {
+          employee_id?: string;
+          material_name?: string;
+          batch_code?: string;
+          quantity?: number;
+          production_date?: string;
+          updated_by?: string | null;
+          updated_by_name?: string | null;
+          updated_at?: string;
+        }
+      >;
     };
-    Views: Record<string, never>;
+    Views: {
+      profile_directory: {
+        Row: ProfileDirectoryRow;
+        Relationships: [];
+      };
+    };
     Functions: {
       withdraw_quantity: {
         Args: { p_location: string; p_quantity: number };
@@ -247,8 +357,41 @@ export type Database = {
           expired_count: number;
         };
       };
+      get_company_usage: {
+        Args: Record<string, never>;
+        Returns: {
+          company_id: string;
+          pallets_count: number;
+          pieces_count: number;
+          total_quantity: number;
+        }[];
+      };
       is_admin: {
         Args: Record<string, never>;
+        Returns: boolean;
+      };
+      is_super_admin: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      is_active_user: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      is_admin_account: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      can_access_accounts: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      has_permission: {
+        Args: { p_permission: string };
+        Returns: boolean;
+      };
+      has_any_permission: {
+        Args: { p_permissions: string[] };
         Returns: boolean;
       };
     };

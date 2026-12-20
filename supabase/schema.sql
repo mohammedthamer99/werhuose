@@ -61,6 +61,8 @@ create table if not exists public.pallets (
   item_name text not null check (length(btrim(item_name)) > 0),
   batch_code text,
   quantity numeric(14, 2) check (quantity is null or quantity >= 0),
+  carton_packing numeric(14, 2) check (carton_packing is null or carton_packing >= 0),
+  has_sticker boolean not null default false,
   status public.pallet_status not null default 'normal',
   expiry_date date,
   legacy_key text unique,
@@ -115,6 +117,13 @@ create table if not exists public.activity_logs (
   legacy_key text unique,
   created_at timestamptz not null default now()
 );
+
+-- Add carton packing column to existing installations.
+alter table public.pallets add column if not exists carton_packing numeric(14, 2)
+  check (carton_packing is null or carton_packing >= 0);
+
+-- Add sticker flag to existing installations.
+alter table public.pallets add column if not exists has_sticker boolean not null default false;
 
 -- Add generated search columns to existing installations.
 alter table public.pallets add column if not exists search_text text
@@ -698,34 +707,11 @@ do $$ begin
 exception when duplicate_object then null; when undefined_object then null; end $$;
 
 -- =============================================================
--- Bootstrap
--- 1) Create the first user from Supabase Dashboard > Authentication > Users
---    (disable public sign-ups in Authentication > Providers > Email).
--- 2) Promote that user to admin (replace the email):
---
---    update public.profiles
---    set role = 'admin'
---    where id = (select id from auth.users where email = 'admin@example.com');
---
--- All other accounts must be created from the app's Settings page by an admin.
+-- Next steps (required)
+-- 1) Run supabase/auth_permissions_enum.sql by itself.
+-- 2) Run supabase/auth_permissions_schema.sql (replaces the
+--    policies above with permission-based RLS and enables
+--    username login accounts).
+-- 3) Run supabase/stickers_schema.sql for the sticker section.
+-- Never leave the database with RLS disabled or anonymous access.
 -- =============================================================
-
-
--- -------------------------------------------------------------
--- Permissions for Open Access (No Login Requirement)
--- -------------------------------------------------------------
-grant usage on schema public to anon, authenticated, service_role;
-grant all privileges on all tables in schema public to anon, authenticated, service_role;
-grant all privileges on all routines in schema public to anon, authenticated, service_role;
-grant all privileges on all sequences in schema public to anon, authenticated, service_role;
-
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
-alter default privileges in schema public grant all on routines to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
-
--- Disable RLS on all tables so all reads and writes work without login
-alter table if exists public.profiles disable row level security;
-alter table if exists public.companies disable row level security;
-alter table if exists public.pallets disable row level security;
-alter table if exists public.pieces disable row level security;
-alter table if exists public.activity_logs disable row level security;

@@ -6,15 +6,20 @@ import { ExpiryBadge } from "@/components/ui/expiry-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PalletDetailsDrawer } from "@/components/pallets/pallet-details-drawer";
 import { StatusBadge } from "@/components/pallets/status-badge";
+import { StickerBadge } from "@/components/pallets/sticker-badge";
 import { formatQuantity } from "@/lib/utils";
 import type { Company, Pallet } from "@/types/domain";
 
 export function InventoryTable({
   rows,
   companies,
+  canEdit = false,
+  canDelete = false,
 }: {
   rows: Pallet[];
   companies: Company[];
+  canEdit?: boolean;
+  canDelete?: boolean;
 }) {
   const [selected, setSelected] = useState<Pallet | null>(null);
   const companyNames = companies.map((company) => company.name);
@@ -73,7 +78,10 @@ export function InventoryTable({
                   {formatQuantity(pallet.quantity)}
                 </td>
                 <td className="px-4 py-2.5">
-                  <StatusBadge status={pallet.status} />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={pallet.status} />
+                    {pallet.has_sticker ? <StickerBadge /> : null}
+                  </div>
                 </td>
                 <td className="px-4 py-2.5">
                   <ExpiryBadge expiry={pallet.expiry_date} />
@@ -114,6 +122,7 @@ export function InventoryTable({
               </p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <StatusBadge status={pallet.status} />
+                {pallet.has_sticker ? <StickerBadge /> : null}
                 <ExpiryBadge expiry={pallet.expiry_date} />
                 <span className="text-[11px] font-bold text-ink">
                   {formatQuantity(pallet.quantity)}
@@ -130,6 +139,8 @@ export function InventoryTable({
         companies={companyNames}
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
+        canEdit={canEdit}
+        canDelete={canDelete}
       />
     </>
   );
