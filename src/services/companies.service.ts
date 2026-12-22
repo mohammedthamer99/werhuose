@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import type { Company } from "@/types/domain";
@@ -71,13 +72,25 @@ export async function listCompaniesWithUsage(
       });
     }
 
-    const [companiesResult, palletsResult, piecesResult] = await Promise.all([
+    const [companiesResult, palletsRows, piecesRows] = await Promise.all([
       supabase
         .from("companies")
         .select("id, name, created_at, updated_at")
         .order("name", { ascending: true }),
-      supabase.from("pallets").select("company_id, quantity"),
-      supabase.from("pieces").select("company_id, quantity"),
+      fetchAllRows((from, to) =>
+        supabase
+          .from("pallets")
+          .select("company_id, quantity")
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
+      fetchAllRows((from, to) =>
+        supabase
+          .from("pieces")
+          .select("company_id, quantity")
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
     ]);
 
     const usage = new Map<
@@ -85,7 +98,7 @@ export async function listCompaniesWithUsage(
       { pallets: number; pieces: number; quantity: number }
     >();
 
-    for (const row of palletsResult.data ?? []) {
+    for (const row of palletsRows) {
       if (!row.company_id) continue;
       const current = usage.get(row.company_id) ?? {
         pallets: 0,
@@ -97,7 +110,7 @@ export async function listCompaniesWithUsage(
       usage.set(row.company_id, current);
     }
 
-    for (const row of piecesResult.data ?? []) {
+    for (const row of piecesRows) {
       if (!row.company_id) continue;
       const current = usage.get(row.company_id) ?? {
         pallets: 0,

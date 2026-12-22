@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServiceRoleKey } from "@/lib/supabase/env";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeArabic, todayISO } from "@/lib/utils";
 import type { Database } from "@/types/database.types";
@@ -79,14 +80,16 @@ export async function listPieces(
 export async function listAllPieces(client?: DbClient): Promise<Piece[]> {
   try {
     const supabase = client ?? (await getPiecesClient());
-    const { data, error } = await supabase
-      .from("pieces")
-      .select("*")
-      .order("item_name", { ascending: true });
+    const data = await fetchAllRows((from, to) =>
+      supabase
+        .from("pieces")
+        .select("*")
+        .order("item_name", { ascending: true })
+        .range(from, to),
+    );
 
-    if (error) return [];
     const names = await companyNamesById(supabase);
-    return (data ?? []).map((row) => ({
+    return data.map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
     }));

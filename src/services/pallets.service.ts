@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServiceRoleKey } from "@/lib/supabase/env";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeArabic, todayISO } from "@/lib/utils";
 import type { Database } from "@/types/database.types";
@@ -164,16 +165,18 @@ export async function listPallets(
 export async function listAllPallets(client?: DbClient): Promise<Pallet[]> {
   try {
     const supabase = client ?? (await getPalletsClient());
-    const { data, error } = await supabase
-      .from("pallets")
-      .select("*")
-      .order("row_code", { ascending: true })
-      .order("position_number", { ascending: true })
-      .order("level_number", { ascending: true });
+    const data = await fetchAllRows((from, to) =>
+      supabase
+        .from("pallets")
+        .select("*")
+        .order("row_code", { ascending: true })
+        .order("position_number", { ascending: true })
+        .order("level_number", { ascending: true })
+        .range(from, to),
+    );
 
-    if (error) return [];
     const names = await companyNamesById(supabase);
-    return (data ?? []).map((row) => ({
+    return data.map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
     }));
@@ -241,15 +244,15 @@ export async function getPalletIndexForWarnings(): Promise<
 > {
   try {
     const supabase = await getPalletsClient();
-    const { data, error } = await supabase
-      .from("pallets")
-      .select(
-        "id, location_code, company_id, item_name, batch_code, quantity, status",
-      )
-      .order("location_code", { ascending: true });
-
-    if (error) return [];
-    return data ?? [];
+    return await fetchAllRows((from, to) =>
+      supabase
+        .from("pallets")
+        .select(
+          "id, location_code, company_id, item_name, batch_code, quantity, status",
+        )
+        .order("location_code", { ascending: true })
+        .range(from, to),
+    );
   } catch {
     return [];
   }

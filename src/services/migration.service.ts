@@ -5,6 +5,7 @@ import {
 } from "@/lib/migration/legacy";
 import { formatDbError, normalizeArabic } from "@/lib/utils";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type { Json, TablesInsert } from "@/types/database.types";
 
 export type ImportSectionReport = {
@@ -299,13 +300,18 @@ export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
   const admin = createAdminClient();
   const [companies, pallets, pieces, activity, profiles] = await Promise.all([
     admin.from("companies").select("*").order("name"),
-    admin
-      .from("pallets")
-      .select("*")
-      .order("row_code")
-      .order("position_number")
-      .order("level_number"),
-    admin.from("pieces").select("*").order("item_name"),
+    fetchAllRows((from, to) =>
+      admin
+        .from("pallets")
+        .select("*")
+        .order("row_code")
+        .order("position_number")
+        .order("level_number")
+        .range(from, to),
+    ),
+    fetchAllRows((from, to) =>
+      admin.from("pieces").select("*").order("item_name").range(from, to),
+    ),
     admin
       .from("activity_logs")
       .select("*")
@@ -314,7 +320,7 @@ export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
     admin.from("profiles").select("id, full_name, role, created_at"),
   ]);
 
-  for (const result of [companies, pallets, pieces, activity, profiles]) {
+  for (const result of [companies, activity, profiles]) {
     if (result.error) throw result.error;
   }
 
@@ -323,8 +329,8 @@ export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
     source: "mustawadi",
     exported_at: new Date().toISOString(),
     companies: companies.data ?? [],
-    pallets: pallets.data ?? [],
-    pieces: pieces.data ?? [],
+    pallets,
+    pieces,
     activity_logs: activity.data ?? [],
     profiles: profiles.data ?? [],
   };
