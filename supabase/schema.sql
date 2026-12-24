@@ -77,7 +77,8 @@ create table if not exists public.pallets (
   constraint pallets_row_check check (row_code in ('A','B','C','D','E','F','G','H','J','K')),
   constraint pallets_position_check check (position_number between 1 and 54),
   constraint pallets_level_check check (
-    level_number between 1 and 5
+    (row_code in ('A', 'K') and level_number between 1 and 4)
+    or (row_code not in ('A', 'K') and level_number between 1 and 5)
   ),
   constraint pallets_location_unique unique (row_code, position_number, level_number),
   constraint pallets_location_code_unique unique (location_code)

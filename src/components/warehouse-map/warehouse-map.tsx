@@ -12,10 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   buildLocation,
+  maxLevelForRow,
   POSITIONS_PER_ROW,
   WAREHOUSE_ROWS,
 } from "@/lib/locations";
 import { cn, formatNumber } from "@/lib/utils";
+import { palletItemsTitle } from "@/lib/pallet-items";
 import type { Company, Pallet } from "@/types/domain";
 
 const cellTone: Record<string, string> = {
@@ -59,7 +61,7 @@ export function WarehouseMap({
     return counts;
   }, [pallets]);
 
-  const maxLevel = 5;
+  const maxLevel = maxLevelForRow(row);
   const activeLevel = Math.min(level, maxLevel);
 
   const levelOccupied = useMemo(() => {
@@ -89,7 +91,9 @@ export function WarehouseMap({
                       type="button"
                       onClick={() => {
                         setRow(rowCode);
-                        setLevel((current) => Math.min(current, 5));
+                        setLevel((current) =>
+                          Math.min(current, maxLevelForRow(rowCode)),
+                        );
                       }}
                       className={cn(
                         "flex h-9 min-w-10 items-center justify-center gap-1 rounded-xl border px-2.5 text-sm font-bold transition",
@@ -183,7 +187,7 @@ export function WarehouseMap({
                     }}
                     title={
                       pallet
-                        ? `${code} — ${pallet.item_name}${pallet.company_name ? ` — ${pallet.company_name}` : ""}${pallet.has_sticker ? " — مع ستيكر" : ""}`
+                        ? `${code} — ${palletItemsTitle(pallet)}${pallet.company_name ? ` — ${pallet.company_name}` : ""}${pallet.has_sticker ? " — مع ستيكر" : ""}`
                         : `${code} — فارغ`
                     }
                     className={cn(
@@ -201,7 +205,7 @@ export function WarehouseMap({
                     ) : null}
                     {pallet ? (
                       <span className="absolute bottom-1 max-w-[85%] truncate text-[7px] font-medium opacity-80">
-                        {pallet.item_name}
+                        {palletItemsTitle(pallet)}
                       </span>
                     ) : null}
                   </button>
