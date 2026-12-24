@@ -3,6 +3,8 @@
 import { getActionUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { revalidateCompanies } from "@/lib/revalidate";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getServiceRoleKey } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { formatDbError } from "@/lib/utils";
 import {
@@ -10,6 +12,10 @@ import {
   companyUpdateSchema,
 } from "@/lib/validations/company";
 import type { ActionResult } from "@/types/domain";
+
+async function getCompaniesClient() {
+  return getServiceRoleKey() ? createAdminClient() : createClient();
+}
 
 export async function createCompanyAction(
   values: unknown,
@@ -30,7 +36,7 @@ export async function createCompanyAction(
   }
 
   try {
-    const supabase = await createClient();
+    const supabase = await getCompaniesClient();
     const { data, error } = await supabase
       .from("companies")
       .insert({ name: parsed.data.name })
@@ -66,7 +72,7 @@ export async function updateCompanyAction(
   }
 
   try {
-    const supabase = await createClient();
+    const supabase = await getCompaniesClient();
     const { error } = await supabase
       .from("companies")
       .update({ name: parsed.data.name })
@@ -87,7 +93,7 @@ export async function deleteCompanyAction(id: string): Promise<ActionResult> {
   }
 
   try {
-    const supabase = await createClient();
+    const supabase = await getCompaniesClient();
     const [pallets, pieces] = await Promise.all([
       supabase
         .from("pallets")

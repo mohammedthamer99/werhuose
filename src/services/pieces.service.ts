@@ -7,7 +7,10 @@ import { createClient } from "@/lib/supabase/server";
 import { normalizeArabic, todayISO } from "@/lib/utils";
 import type { Database } from "@/types/database.types";
 import type { Paginated, Piece } from "@/types/domain";
-import { companyNamesById } from "./companies.service";
+import {
+  companyNamesById,
+  findCompanyIdsBySearch,
+} from "./companies.service";
 
 type DbClient = SupabaseClient<Database>;
 
@@ -38,9 +41,15 @@ export async function listPieces(
     if (rawTerm) {
       const safe = rawTerm.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
       const normalized = normalizeArabic(safe);
-      query = query.or(
-        `search_text.ilike.%${normalized}%,storage_location.ilike.%${safe}%`,
-      );
+      const conditions = [
+        `search_text.ilike.%${normalized}%`,
+        `storage_location.ilike.%${safe}%`,
+      ];
+      const companyIds = await findCompanyIdsBySearch(supabase, safe);
+      if (companyIds.length > 0) {
+        conditions.push(`company_id.in.(${companyIds.join(",")})`);
+      }
+      query = query.or(conditions.join(","));
     }
 
     if (filters.companyId && filters.companyId !== "all") {
@@ -49,6 +58,7 @@ export async function listPieces(
 
     const { data, error, count } = await query
       .order("updated_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(from, to);
 
     if (error) {
@@ -85,6 +95,7 @@ export async function listAllPieces(client?: DbClient): Promise<Piece[]> {
         .from("pieces")
         .select("*")
         .order("item_name", { ascending: true })
+        .order("id", { ascending: true })
         .range(from, to),
     );
 

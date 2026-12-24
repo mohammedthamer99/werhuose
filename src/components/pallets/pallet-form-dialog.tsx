@@ -1,8 +1,8 @@
 "use client";
 
-import { ListPlus, Loader2, MapPin, Trash2, X } from "lucide-react";
+import { Building2, ListPlus, Loader2, MapPin, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import {
   listOccupiedLocationsAction,
   savePalletAction,
@@ -14,20 +14,33 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import {
   buildLocation,
+  maxLevelForRow,
   parseLocation,
   POSITIONS_PER_ROW,
   WAREHOUSE_ROWS,
 } from "@/lib/locations";
+import { getPalletItems } from "@/lib/pallet-items";
 import { cn } from "@/lib/utils";
 import { palletSchema } from "@/lib/validations/pallet";
 import type { Pallet } from "@/types/domain";
 import type { PalletStatus } from "@/types/database.types";
+
+export type PalletItemFormValue = {
+  item_name: string;
+  batch_code: string;
+  quantity: string;
+  carton_packing: string;
+  expiry_date: string;
+  has_sticker: string;
+};
 
 export type PalletFormValues = {
   row_code: string;
   position_number: string;
   level_number: string;
   company_name: string;
+  multi_item: string;
+  items: PalletItemFormValue[];
   item_name: string;
   batch_code: string;
   quantity: string;
@@ -36,6 +49,74 @@ export type PalletFormValues = {
   status: PalletStatus;
   expiry_date: string;
 };
+
+function toItemFormValues(
+  items: {
+    item_name: string;
+    batch_code: string | null;
+    quantity: number | null;
+    carton_packing: number | null;
+    expiry_date: string | null;
+    has_sticker: boolean;
+  }[],
+): PalletItemFormValue[] {
+  return items.map((item) => ({
+    item_name: item.item_name,
+    batch_code: item.batch_code ?? "",
+    quantity:
+      item.quantity === null || item.quantity === undefined
+        ? ""
+        : String(item.quantity),
+    carton_packing:
+      item.carton_packing === null || item.carton_packing === undefined
+        ? ""
+        : String(item.carton_packing),
+    expiry_date: item.expiry_date ?? "",
+    has_sticker: String(item.has_sticker),
+  }));
+}
+
+function buildSubmitPayload(values: PalletFormValues): Record<string, unknown> {
+  if (values.multi_item !== "true") {
+    return { ...values, items: undefined };
+  }
+  const items = (values.items ?? []).map((item) => ({
+    item_name: item.item_name,
+    batch_code: item.batch_code,
+    quantity: item.quantity,
+    carton_packing: item.carton_packing,
+    expiry_date: item.expiry_date,
+    has_sticker: item.has_sticker,
+  }));
+  const first = items[0];
+  return {
+    ...values,
+    item_name: first?.item_name ?? "",
+    batch_code: first?.batch_code ?? "",
+    quantity: first?.quantity ?? "",
+    items,
+  };
+}
+
+function mapIssuePath(
+  issuePath: readonly PropertyKey[],
+  values: PalletFormValues,
+): string {
+  const path = issuePath.map(String);
+  if (
+    values.multi_item === "true" &&
+    path.length === 1 &&
+    (path[0] === "item_name" ||
+      path[0] === "batch_code" ||
+      path[0] === "quantity" ||
+      path[0] === "carton_packing" ||
+      path[0] === "expiry_date" ||
+      path[0] === "has_sticker")
+  ) {
+    return `items.0.${path[0]}`;
+  }
+  return path.join(".");
+}
 
 export type PalletLocationDefault = {
   row: string;
@@ -96,6 +177,8 @@ export function PalletFormDialog({
       position_number: "1",
       level_number: "1",
       company_name: "",
+      multi_item: "false",
+      items: [],
       item_name: "",
       batch_code: "",
       quantity: "",
@@ -105,16 +188,25 @@ export function PalletFormDialog({
       expiry_date: "",
     },
   });
+  const {
+    fields: itemFields,
+    append: appendItem,
+    remove: removeItem,
+    replace: replaceItems,
+  } = useFieldArray({ control, name: "items" });
 
   const row = useWatch({ control, name: "row_code" }) || "A";
+  const multiMode = useWatch({ control, name: "multi_item" }) === "true";
   const position = Number(useWatch({ control, name: "position_number" })) || 1;
   const level = Number(useWatch({ control, name: "level_number" })) || 1;
-  const maxLevel = 5;
+  const maxLevel = maxLevelForRow(row);
   const isEdit = Boolean(initial);
 
   useEffect(() => {
     if (!open) return;
     clearErrors();
+    const initialItems = initial ? getPalletItems(initial) : [];
+    const initialMulti = initialItems.length > 1;
     reset({
       row_code: initial?.row_code ?? defaultLocation?.row ?? "A",
       position_number: String(
@@ -122,6 +214,8 @@ export function PalletFormDialog({
       ),
       level_number: String(initial?.level_number ?? defaultLocation?.level ?? 1),
       company_name: initial?.company_name ?? "",
+      multi_item: initialMulti ? "true" : "false",
+      items: initialMulti ? toItemFormValues(initialItems) : [],
       item_name: initial?.item_name ?? "",
       batch_code: initial?.batch_code ?? "",
       quantity:
@@ -137,6 +231,49 @@ export function PalletFormDialog({
       expiry_date: initial?.expiry_date ?? "",
     });
   }, [open, initial, defaultLocation, reset, clearErrors]);
+
+  const handleMultiModeChange = (enabled: boolean) => {
+    const values = getValues();
+    if (enabled) {
+      const first: PalletItemFormValue = {
+        item_name: values.item_name,
+        batch_code: values.batch_code,
+        quantity: values.quantity,
+        carton_packing: values.carton_packing,
+        expiry_date: values.expiry_date,
+        has_sticker: values.has_sticker,
+      };
+      const existing =
+        values.items && values.items.length > 1
+          ? values.items
+          : [
+              first,
+              {
+                item_name: "",
+                batch_code: "",
+                quantity: "",
+                carton_packing: "",
+                expiry_date: "",
+                has_sticker: "false",
+              },
+            ];
+      setValue("multi_item", "true");
+      replaceItems(existing);
+    } else {
+      const first = values.items?.[0];
+      if (first) {
+        setValue("item_name", first.item_name);
+        setValue("batch_code", first.batch_code);
+        setValue("quantity", first.quantity);
+        setValue("carton_packing", first.carton_packing);
+        setValue("expiry_date", first.expiry_date);
+        setValue("has_sticker", first.has_sticker);
+      }
+      setValue("multi_item", "false");
+      replaceItems([]);
+    }
+    clearErrors();
+  };
 
   useEffect(() => {
     if (!open || isEdit) return;
@@ -175,21 +312,19 @@ export function PalletFormDialog({
   };
 
   const onSubmit = handleSubmit(async (values) => {
+    const payload = buildSubmitPayload(values);
     if (isEdit) {
-      const parsed = palletSchema.safeParse(values);
+      const parsed = palletSchema.safeParse(payload);
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
-          const field = issue.path[0];
-          if (typeof field === "string") {
-            setError(field as keyof PalletFormValues, {
-              message: issue.message,
-            });
-          }
+          setError(mapIssuePath(issue.path, values) as keyof PalletFormValues, {
+            message: issue.message,
+          });
         }
         return;
       }
 
-      const result = await savePalletAction(values, initial?.id);
+      const result = await savePalletAction(payload, initial?.id);
       if (!result.ok) {
         toast({
           title: "تعذر الحفظ",
@@ -199,7 +334,17 @@ export function PalletFormDialog({
         if (result.fieldErrors) {
           for (const [field, messages] of Object.entries(result.fieldErrors)) {
             if (messages?.[0]) {
-              setError(field as keyof PalletFormValues, {
+              const mapped =
+                values.multi_item === "true" &&
+                (field === "item_name" ||
+                  field === "batch_code" ||
+                  field === "quantity" ||
+                  field === "carton_packing" ||
+                  field === "expiry_date" ||
+                  field === "has_sticker")
+                  ? (`items.0.${field}` as const)
+                  : field;
+              setError(mapped as keyof PalletFormValues, {
                 message: messages[0],
               });
             }
@@ -241,17 +386,16 @@ export function PalletFormDialog({
     }
 
     const parsed = palletSchema.safeParse({
-      ...values,
+      ...payload,
       row_code: firstLocation.row,
       position_number: firstLocation.position,
       level_number: firstLocation.level,
     });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
-        const field = issue.path[0];
-        if (typeof field === "string") {
-          setError(field as keyof PalletFormValues, { message: issue.message });
-        }
+        setError(mapIssuePath(issue.path, values) as keyof PalletFormValues, {
+          message: issue.message,
+        });
       }
       return;
     }
@@ -271,6 +415,8 @@ export function PalletFormDialog({
       position_number: values.position_number,
       level_number: values.level_number,
       company_name: "",
+      multi_item: "false",
+      items: [],
       item_name: "",
       batch_code: "",
       quantity: "",
@@ -417,14 +563,30 @@ export function PalletFormDialog({
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-bold text-ink">
-                      {item.values.item_name}
+                      {item.values.multi_item === "true"
+                        ? (() => {
+                            const named = item.values.items.filter((entry) =>
+                              entry.item_name.trim(),
+                            );
+                            if (named.length === 0) return "بدون اسم مادة";
+                            return named.length > 1
+                              ? `${named[0]!.item_name} +${named.length - 1}`
+                              : named[0]!.item_name;
+                          })()
+                        : item.values.item_name}
                     </p>
                     <p className="mt-0.5 truncate text-[10px] text-muted">
                       {[
                         item.values.company_name,
-                        item.values.quantity
-                          ? `الكمية: ${item.values.quantity}`
-                          : null,
+                        item.values.multi_item === "true"
+                          ? `المواد: ${
+                              item.values.items.filter((entry) =>
+                                entry.item_name.trim(),
+                              ).length
+                            }`
+                          : item.values.quantity
+                            ? `الكمية: ${item.values.quantity}`
+                            : null,
                       ]
                         .filter(Boolean)
                         .join(" · ") || "دون شركة أو كمية"}
@@ -652,61 +814,242 @@ export function PalletFormDialog({
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="الشركة / الوكالة" error={errors.company_name?.message}>
-            <Input
-              list="pallet-companies"
-              placeholder="اكتب أو اختر الشركة"
-              {...register("company_name")}
-            />
-            <datalist id="pallet-companies">
-              {companies.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="اسم المادة" error={errors.item_name?.message}>
-            <Input
-              placeholder="مثال: شامبو أطفال"
-              {...register("item_name")}
-            />
-          </Field>
-          <Field label="كود المادة (الباتش)" error={errors.batch_code?.message}>
-            <Input dir="ltr" placeholder="BATCH-001" {...register("batch_code")} />
+          <Field
+            label="الشركة / الوكالة"
+            hint="لإضافة شركة جديدة اذهب إلى قسم الشركات"
+            error={errors.company_name?.message}
+          >
+            <div className="relative">
+              <Building2 className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-brand" />
+              <Select
+                aria-label="الشركة / الوكالة"
+                className="h-11 rounded-xl border-brand/25 bg-brand-soft/30 pr-10 pl-9 font-semibold text-ink shadow-xs hover:border-brand/50 hover:bg-brand-soft/50"
+                {...register("company_name")}
+              >
+                <option value="">بدون شركة</option>
+                {initial?.company_name &&
+                !companies.includes(initial.company_name) ? (
+                  <option value={initial.company_name}>
+                    {initial.company_name}
+                  </option>
+                ) : null}
+                {companies.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </div>
           </Field>
           <Field
-            label="الكمية"
-            hint="اختيارية، لكن لا يمكن أن تكون سالبة"
-            error={errors.quantity?.message}
+            label="محتوى الباليت"
+            hint="اختر «أكثر من مادة» لإضافة عدة مواد في نفس الباليت والموقع"
           >
-            <Input
-              type="number"
-              min={0}
-              step="any"
-              inputMode="decimal"
-              placeholder="اختياري"
-              {...register("quantity")}
-            />
-          </Field>
-          <Field
-            label="تعبئة الكرتون (قطعة)"
-            hint="عدد القطع داخل الكرتون الواحد، مثال: 100"
-            error={errors.carton_packing?.message}
-          >
-            <Input
-              type="number"
-              min={0}
-              step="any"
-              inputMode="decimal"
-              placeholder="مثال: 100"
-              {...register("carton_packing")}
-            />
-          </Field>
-          <Field label="الستيكر" error={errors.has_sticker?.message}>
-            <Select {...register("has_sticker")} aria-label="حالة الستيكر">
-              <option value="false">بدون ستيكر</option>
-              <option value="true">مع ستيكر</option>
+            <Select
+              aria-label="محتوى الباليت"
+              value={multiMode ? "true" : "false"}
+              onChange={(event) =>
+                handleMultiModeChange(event.target.value === "true")
+              }
+            >
+              <option value="false">مادة واحدة</option>
+              <option value="true">أكثر من مادة</option>
             </Select>
           </Field>
+
+          {multiMode ? (
+            <div className="space-y-2 rounded-xl border border-brand/25 bg-brand-soft/30 p-3 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-ink">
+                  مواد الباليت ({itemFields.length})
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    appendItem({
+                      item_name: "",
+                      batch_code: "",
+                      quantity: "",
+                      carton_packing: "",
+                      expiry_date: "",
+                      has_sticker: "false",
+                    })
+                  }
+                >
+                  <Plus className="size-3.5" />
+                  إضافة مادة أخرى
+                </Button>
+              </div>
+              {itemFields.map((field, index) => {
+                const rowErrors = errors.items?.[index] as
+                  | {
+                      item_name?: { message?: string };
+                      batch_code?: { message?: string };
+                      quantity?: { message?: string };
+                      carton_packing?: { message?: string };
+                      expiry_date?: { message?: string };
+                      has_sticker?: { message?: string };
+                    }
+                  | undefined;
+                return (
+                  <div
+                    key={field.id}
+                    className="rounded-lg border border-line bg-card p-2.5"
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="rounded-md bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand">
+                        المادة {index + 1}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={itemFields.length <= 1}
+                        onClick={() => removeItem(index)}
+                        aria-label={`إزالة المادة ${index + 1}`}
+                        className="flex size-8 items-center justify-center rounded-lg border border-line text-danger transition hover:border-danger/40 hover:bg-danger-soft disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <Field
+                        label="اسم المادة"
+                        error={rowErrors?.item_name?.message}
+                      >
+                        <Input
+                          placeholder="اسم المادة"
+                          {...register(`items.${index}.item_name`)}
+                        />
+                      </Field>
+                      <Field
+                        label="كود المادة (الباتش)"
+                        error={rowErrors?.batch_code?.message}
+                      >
+                        <Input
+                          dir="ltr"
+                          placeholder="BATCH-001"
+                          {...register(`items.${index}.batch_code`)}
+                        />
+                      </Field>
+                      <Field
+                        label="الكمية"
+                        error={rowErrors?.quantity?.message}
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          step="any"
+                          inputMode="decimal"
+                          placeholder="اختياري"
+                          {...register(`items.${index}.quantity`)}
+                        />
+                      </Field>
+                      <Field
+                        label="تعبئة الكرتون (قطعة)"
+                        error={rowErrors?.carton_packing?.message}
+                      >
+                        <Input
+                          type="number"
+                          min={0}
+                          step="any"
+                          inputMode="decimal"
+                          placeholder="مثال: 100"
+                          {...register(`items.${index}.carton_packing`)}
+                        />
+                      </Field>
+                      <Field
+                        label="تاريخ الانتهاء"
+                        error={rowErrors?.expiry_date?.message}
+                      >
+                        <Input
+                          type="date"
+                          {...register(`items.${index}.expiry_date`)}
+                        />
+                      </Field>
+                      <Field
+                        label="الستيكر"
+                        error={rowErrors?.has_sticker?.message}
+                      >
+                        <Select
+                          aria-label={`حالة الستيكر للمادة ${index + 1}`}
+                          {...register(`items.${index}.has_sticker`)}
+                        >
+                          <option value="false">بدون ستيكر</option>
+                          <option value="true">مع ستيكر</option>
+                        </Select>
+                      </Field>
+                    </div>
+                  </div>
+                );
+              })}
+              <p className="text-[11px] leading-5 text-muted">
+                نفس الباليت ونفس الموقع، مع أكثر من اسم مادة وباتش وكمية وتعبئة وتاريخ انتهاء وستيكر لكل مادة. تُحسب الكمية الكلية للباليت تلقائياً من مجموع كميات المواد.
+              </p>
+              {(errors.items as { message?: string } | undefined)?.message ? (
+                <p className="text-xs font-semibold text-danger">
+                  {(errors.items as { message?: string }).message}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <Field label="اسم المادة" error={errors.item_name?.message}>
+                <Input
+                  placeholder="مثال: شامبو أطفال"
+                  {...register("item_name")}
+                />
+              </Field>
+              <Field
+                label="كود المادة (الباتش)"
+                error={errors.batch_code?.message}
+              >
+                <Input
+                  dir="ltr"
+                  placeholder="BATCH-001"
+                  {...register("batch_code")}
+                />
+              </Field>
+              <Field
+                label="الكمية"
+                hint="اختيارية، لكن لا يمكن أن تكون سالبة"
+                error={errors.quantity?.message}
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="اختياري"
+                  {...register("quantity")}
+                />
+              </Field>
+            </>
+          )}
+          {!multiMode ? (
+            <>
+              <Field
+                label="تعبئة الكرتون (قطعة)"
+                hint="عدد القطع داخل الكرتون الواحد، مثال: 100"
+                error={errors.carton_packing?.message}
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="مثال: 100"
+                  {...register("carton_packing")}
+                />
+              </Field>
+              <Field label="الستيكر" error={errors.has_sticker?.message}>
+                <Select {...register("has_sticker")} aria-label="حالة الستيكر">
+                  <option value="false">بدون ستيكر</option>
+                  <option value="true">مع ستيكر</option>
+                </Select>
+              </Field>
+            </>
+          ) : null}
           <Field label="الحالة" error={errors.status?.message}>
             <Select {...register("status")} aria-label="حالة المادة">
               <option value="normal">عادي</option>
@@ -714,9 +1057,11 @@ export function PalletFormDialog({
               <option value="ret">مسترجع</option>
             </Select>
           </Field>
-          <Field label="تاريخ الانتهاء" error={errors.expiry_date?.message}>
-            <Input type="date" {...register("expiry_date")} />
-          </Field>
+          {!multiMode ? (
+            <Field label="تاريخ الانتهاء" error={errors.expiry_date?.message}>
+              <Input type="date" {...register("expiry_date")} />
+            </Field>
+          ) : null}
         </div>
 
         {initial ? (

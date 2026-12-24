@@ -31,13 +31,6 @@ export function revalidateUsers() {
   revalidatePath("/settings");
 }
 
-export function revalidateAccounts() {
-  revalidatePath("/accounts");
-  revalidatePath("/activity-log");
-  revalidatePath("/dashboard");
-  revalidatePath("/settings");
-}
-
 export function revalidateStickers() {
   revalidatePath("/stickers");
   revalidatePath("/dashboard");

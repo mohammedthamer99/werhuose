@@ -46,7 +46,7 @@ export function Header({
   const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = query.trim();
-    router.push(value ? `/inventory?q=${encodeURIComponent(value)}` : "/inventory");
+    router.push(value ? `/search?q=${encodeURIComponent(value)}` : "/search");
   };
 
   return (
@@ -75,7 +75,7 @@ export function Header({
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="بحث عن مادة، شركة، باتش أو موقع…"
+              placeholder="بحث شامل في المخزون والقطع…"
               className="h-9 w-full rounded-xl border border-line bg-card pr-9 pl-3 text-xs text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15"
               aria-label="البحث العام"
             />

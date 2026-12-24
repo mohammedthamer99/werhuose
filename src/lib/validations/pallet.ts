@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   isValidLocation,
+  maxLevelForRow,
   POSITIONS_PER_ROW,
   WAREHOUSE_ROWS,
 } from "@/lib/locations";
@@ -37,6 +38,22 @@ const optionalDate = z.preprocess(
     .nullable(),
 );
 
+export const palletItemSchema = z.object({
+  item_name: z
+    .string()
+    .trim()
+    .min(1, "اسم المادة مطلوب")
+    .max(200, "اسم المادة طويل جداً"),
+  batch_code: z.string().trim().max(100, "كود المادة طويل جداً").optional(),
+  quantity: optionalNonNegativeNumber,
+  carton_packing: optionalCartonPacking,
+  expiry_date: optionalDate,
+  has_sticker: z.preprocess(
+    (value) => value === true || value === "true",
+    z.boolean(),
+  ),
+});
+
 export const palletSchema = z
   .object({
     row_code: z.enum(WAREHOUSE_ROWS, { message: "اختر صفاً صحيحاً" }),
@@ -65,13 +82,17 @@ export const palletSchema = z
     ),
     status: z.enum(["normal", "hold", "ret"], { message: "حالة المادة غير صحيحة" }),
     expiry_date: optionalDate,
+    items: z
+      .array(palletItemSchema)
+      .max(50, "عدد المواد في الباليت كبير جداً")
+      .optional(),
   })
   .superRefine((value, ctx) => {
     if (!isValidLocation(value.row_code, value.position_number, value.level_number)) {
       ctx.addIssue({
         code: "custom",
         path: ["level_number"],
-        message: `الصف ${value.row_code} يحتوي على 5 أدوار فقط`,
+        message: `الصف ${value.row_code} يحتوي على ${maxLevelForRow(value.row_code)} أدوار فقط`,
       });
     }
   });
@@ -84,6 +105,11 @@ export const withdrawSchema = z.object({
     .number({ message: "اكتب الكمية المطلوب سحبها" })
     .positive("الكمية يجب أن تكون أكبر من صفر")
     .max(1_000_000_000, "الكمية كبيرة جداً"),
+  item_index: z.coerce
+    .number()
+    .int("رقم المادة غير صحيح")
+    .min(0, "رقم المادة غير صحيح")
+    .optional(),
 });
 
 export const moveSchema = z
@@ -100,13 +126,18 @@ export const moveSchema = z
       .int()
       .min(1, "رقم الدور غير صحيح")
       .max(5, "رقم الدور غير صحيح"),
+    item_index: z.coerce
+      .number()
+      .int("رقم المادة غير صحيح")
+      .min(0, "رقم المادة غير صحيح")
+      .optional(),
   })
   .superRefine((value, ctx) => {
     if (!isValidLocation(value.row_code, value.position_number, value.level_number)) {
       ctx.addIssue({
         code: "custom",
         path: ["level_number"],
-        message: `الصف ${value.row_code} يحتوي على 5 أدوار فقط`,
+        message: `الصف ${value.row_code} يحتوي على ${maxLevelForRow(value.row_code)} أدوار فقط`,
       });
     }
   });

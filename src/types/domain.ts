@@ -4,7 +4,6 @@ import type {
   PalletRow,
   PalletStatus,
   PieceRow,
-  ProfileRow,
   UserRole,
 } from "./database.types";
 import type { PermissionKey } from "@/lib/permissions";
@@ -12,7 +11,6 @@ import type { PermissionKey } from "@/lib/permissions";
 export type { PalletStatus, UserRole, ActionType, Json } from "./database.types";
 
 export type Company = CompanyRow;
-export type Profile = ProfileRow;
 
 export type Pallet = PalletRow & {
   company_name: string | null;

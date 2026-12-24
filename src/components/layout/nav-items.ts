@@ -9,13 +9,8 @@ import {
   Settings,
   Layers,
   Tag,
-  UsersRound,
 } from "lucide-react";
-import {
-  hasPermission,
-  isAdminRole,
-  type PermissionKey,
-} from "@/lib/permissions";
+import { hasPermission, type PermissionKey } from "@/lib/permissions";
 
 export type NavItem = {
   href: string;
@@ -23,7 +18,6 @@ export type NavItem = {
   shortLabel?: string;
   icon: typeof LayoutDashboard;
   permission: PermissionKey;
-  adminOnly?: boolean;
 };
 
 export const NAV_ITEMS: NavItem[] = [
@@ -91,14 +85,6 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "stickers.view",
   },
   {
-    href: "/accounts",
-    label: "إدارة الحسابات",
-    shortLabel: "الحسابات",
-    icon: UsersRound,
-    permission: "accounts.view",
-    adminOnly: true,
-  },
-  {
     href: "/settings",
     label: "الإعدادات",
     shortLabel: "الإعدادات",
@@ -108,15 +94,15 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 export function canSeeNavItem(
-  item: Pick<NavItem, "permission" | "adminOnly">,
+  item: Pick<NavItem, "permission">,
   user: { role: string; permissions: readonly string[] },
 ): boolean {
-  if (item.adminOnly && !isAdminRole(user.role)) return false;
   return hasPermission(user, item.permission);
 }
 
 export const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "لوحة التحكم",
+  "/search": "البحث",
   "/inventory": "المخزون",
   "/pallets": "الباليتات",
   "/warehouse-map": "خريطة المستودع",
@@ -125,7 +111,6 @@ export const PAGE_TITLES: Record<string, string> = {
   "/activity-log": "سجل العمليات",
   "/reports": "التقارير",
   "/stickers": "الستيكر",
-  "/accounts": "إدارة الحسابات",
   "/settings": "الإعدادات",
   "/forbidden": "غير مصرح",
 };

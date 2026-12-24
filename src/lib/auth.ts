@@ -2,7 +2,6 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import {
   ALL_PERMISSIONS,
-  canAccessAccounts,
   hasPermission,
   type PermissionKey,
 } from "@/lib/permissions";
@@ -41,12 +40,6 @@ export async function requireAnyPermission(
   if (!permissions.some((permission) => hasPermission(user, permission))) {
     redirect("/forbidden");
   }
-  return user;
-}
-
-export async function requireAccountsAccess(): Promise<SessionUser> {
-  const user = await requireUser();
-  if (!canAccessAccounts(user)) redirect("/forbidden");
   return user;
 }
 

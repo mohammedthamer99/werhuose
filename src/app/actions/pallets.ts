@@ -7,13 +7,22 @@ import { buildLocation, parseLocation } from "@/lib/locations";
 import { revalidateWarehouse } from "@/lib/revalidate";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getServiceRoleKey } from "@/lib/supabase/env";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { formatDbError } from "@/lib/utils";
+import {
+  buildPalletMetadata,
+  derivePrimaryItem,
+  getPalletItems,
+  prefillPrimaryFromItems,
+  type PalletItem,
+} from "@/lib/pallet-items";
 import {
   moveSchema,
   palletSchema,
   withdrawSchema,
 } from "@/lib/validations/pallet";
+import type { Json } from "@/types/database.types";
 import type { ActionResult } from "@/types/domain";
 import { resolveCompanyId } from "@/services/companies.service";
 
@@ -22,6 +31,76 @@ async function getPalletsClient() {
 }
 
 type PalletsClient = Awaited<ReturnType<typeof createClient>>;
+
+function resolveItems(input: {
+  item_name: string;
+  batch_code?: string;
+  quantity: number | null;
+  carton_packing: number | null;
+  expiry_date: string | null;
+  has_sticker: boolean;
+  items?: {
+    item_name: string;
+    batch_code?: string;
+    quantity: number | null;
+    carton_packing: number | null;
+    expiry_date: string | null;
+    has_sticker: boolean;
+  }[];
+}): PalletItem[] {
+  if (input.items && input.items.length > 0) {
+    return input.items.map((item) => ({
+      item_name: item.item_name,
+      batch_code: (item.batch_code ?? "").trim() || null,
+      quantity: item.quantity ?? null,
+      carton_packing: item.carton_packing ?? null,
+      expiry_date: item.expiry_date ?? null,
+      has_sticker: Boolean(item.has_sticker),
+    }));
+  }
+  return [
+    {
+      item_name: input.item_name,
+      batch_code: (input.batch_code ?? "").trim() || null,
+      quantity: input.quantity ?? null,
+      carton_packing: input.carton_packing ?? null,
+      expiry_date: input.expiry_date ?? null,
+      has_sticker: Boolean(input.has_sticker),
+    },
+  ];
+}
+
+async function duplicateWarningsForItems(
+  items: PalletItem[],
+  companyId: string | null,
+  excludeId?: string,
+): Promise<string | null> {
+  const warnings: string[] = [];
+  for (const item of items) {
+    const warning = await duplicateWarning({
+      itemName: item.item_name,
+      batchCode: item.batch_code ?? "",
+      companyId,
+      excludeId,
+    });
+    if (warning) warnings.push(warning);
+  }
+  return warnings.length > 0 ? Array.from(new Set(warnings)).join(" | ") : null;
+}
+
+async function propagateCartonPackingForItems(
+  supabase: PalletsClient,
+  items: PalletItem[],
+): Promise<void> {
+  for (const item of items) {
+    if (item.carton_packing === null) continue;
+    await propagateCartonPacking(supabase, {
+      item_name: item.item_name,
+      batch_code: item.batch_code,
+      carton_packing: item.carton_packing,
+    });
+  }
+}
 
 async function propagateCartonPacking(
   supabase: PalletsClient,
@@ -87,7 +166,11 @@ export async function savePalletAction(
     return { ok: false, message: "ليس لديك صلاحية حفظ الباليت" };
   }
 
-  const parsed = palletSchema.safeParse(values);
+  const rawValues =
+    typeof values === "object" && values !== null
+      ? (values as Record<string, unknown>)
+      : {};
+  const parsed = palletSchema.safeParse(prefillPrimaryFromItems(rawValues));
   if (!parsed.success) {
     return {
       ok: false,
@@ -99,21 +182,32 @@ export async function savePalletAction(
   try {
     const supabase = await getPalletsClient();
     const input = parsed.data;
+    const items = resolveItems(input);
+    const primary = derivePrimaryItem(items);
     const companyId = await resolveCompanyId(supabase, input.company_name);
 
     let savedId = id ?? "";
     if (id) {
+      const { data: existingRow, error: existingError } = await supabase
+        .from("pallets")
+        .select("metadata")
+        .eq("id", id)
+        .single();
+      if (existingError) throw existingError;
+      const metadata = buildPalletMetadata(existingRow.metadata ?? {}, items);
+
       const { data, error } = await supabase
         .from("pallets")
         .update({
           company_id: companyId,
-          item_name: input.item_name,
-          batch_code: input.batch_code || null,
-          quantity: input.quantity,
-          carton_packing: input.carton_packing,
-          has_sticker: input.has_sticker,
+          item_name: primary.item_name,
+          batch_code: primary.batch_code,
+          quantity: primary.quantity,
+          carton_packing: primary.carton_packing,
+          has_sticker: primary.has_sticker,
           status: input.status,
-          expiry_date: input.expiry_date || null,
+          expiry_date: primary.expiry_date,
+          metadata,
         })
         .eq("id", id)
         .select("id")
@@ -121,6 +215,7 @@ export async function savePalletAction(
       if (error) throw error;
       savedId = data.id;
     } else {
+      const metadata = buildPalletMetadata({}, items);
       const { data, error } = await supabase
         .from("pallets")
         .insert({
@@ -128,13 +223,14 @@ export async function savePalletAction(
           position_number: input.position_number,
           level_number: input.level_number,
           company_id: companyId,
-          item_name: input.item_name,
-          batch_code: input.batch_code || null,
-          quantity: input.quantity,
-          carton_packing: input.carton_packing,
-          has_sticker: input.has_sticker,
+          item_name: primary.item_name,
+          batch_code: primary.batch_code,
+          quantity: primary.quantity,
+          carton_packing: primary.carton_packing,
+          has_sticker: primary.has_sticker,
           status: input.status,
-          expiry_date: input.expiry_date || null,
+          expiry_date: primary.expiry_date,
+          metadata,
         })
         .select("id")
         .single();
@@ -142,14 +238,13 @@ export async function savePalletAction(
       savedId = data.id;
     }
 
-    await propagateCartonPacking(supabase, input);
+    await propagateCartonPackingForItems(supabase, items);
 
-    const warning = await duplicateWarning({
-      itemName: input.item_name,
-      batchCode: input.batch_code ?? "",
+    const warning = await duplicateWarningsForItems(
+      items,
       companyId,
-      excludeId: savedId,
-    });
+      savedId,
+    );
 
     revalidateWarehouse();
     return {
@@ -173,15 +268,18 @@ export async function listOccupiedLocationsAction(): Promise<
 
   try {
     const supabase = await getPalletsClient();
-    const { data, error } = await supabase
-      .from("pallets")
-      .select("location_code");
-    if (error) throw error;
+    const rows = await fetchAllRows((from, to) =>
+      supabase
+        .from("pallets")
+        .select("location_code")
+        .order("location_code", { ascending: true })
+        .range(from, to),
+    );
 
     return {
       ok: true,
       data: {
-        locations: (data ?? []).map((row) => row.location_code),
+        locations: rows.map((row) => row.location_code),
       },
     };
   } catch (error) {
@@ -233,12 +331,14 @@ export async function savePalletsAction(
       ? (values as Record<string, unknown>)
       : {};
 
-  const parsed = palletSchema.safeParse({
-    ...baseValues,
-    row_code: first.row,
-    position_number: first.position,
-    level_number: first.level,
-  });
+  const parsed = palletSchema.safeParse(
+    prefillPrimaryFromItems({
+      ...baseValues,
+      row_code: first.row,
+      position_number: first.position,
+      level_number: first.level,
+    }),
+  );
   if (!parsed.success) {
     return {
       ok: false,
@@ -250,6 +350,9 @@ export async function savePalletsAction(
   try {
     const supabase = await getPalletsClient();
     const input = parsed.data;
+    const items = resolveItems(input);
+    const primary = derivePrimaryItem(items);
+    const metadata = buildPalletMetadata({}, items);
     const companyId = await resolveCompanyId(supabase, input.company_name);
 
     const { data: existing, error: existingError } = await supabase
@@ -275,11 +378,7 @@ export async function savePalletsAction(
       };
     }
 
-    const warning = await duplicateWarning({
-      itemName: input.item_name,
-      batchCode: input.batch_code ?? "",
-      companyId,
-    });
+    const warning = await duplicateWarningsForItems(items, companyId);
 
     const { error } = await supabase.from("pallets").insert(
       free.map((location) => ({
@@ -287,16 +386,18 @@ export async function savePalletsAction(
         position_number: location.position,
         level_number: location.level,
         company_id: companyId,
-        item_name: input.item_name,
-        batch_code: input.batch_code || null,
-        quantity: input.quantity,
-        carton_packing: input.carton_packing,
-        has_sticker: input.has_sticker,
+        item_name: primary.item_name,
+        batch_code: primary.batch_code,
+        quantity: primary.quantity,
+        carton_packing: primary.carton_packing,
+        has_sticker: primary.has_sticker,
         status: input.status,
-        expiry_date: input.expiry_date || null,
+        expiry_date: primary.expiry_date,
+        metadata,
       })),
     );
     if (error) throw error;
+    await propagateCartonPackingForItems(supabase, items);
 
     revalidateWarehouse();
     return {
@@ -339,7 +440,8 @@ export async function savePalletBatchAction(
   }
 
   const validated: {
-    values: Record<string, unknown>;
+    values: ReturnType<typeof palletSchema.parse>;
+    items: PalletItem[];
     locations: { code: string; row: string; position: number; level: number }[];
   }[] = [];
   const seenLocations = new Set<string>();
@@ -383,12 +485,14 @@ export async function savePalletBatchAction(
       typeof item.values === "object" && item.values !== null
         ? (item.values as Record<string, unknown>)
         : {};
-    const parsed = palletSchema.safeParse({
-      ...baseValues,
-      row_code: first.row,
-      position_number: first.position,
-      level_number: first.level,
-    });
+    const parsed = palletSchema.safeParse(
+      prefillPrimaryFromItems({
+        ...baseValues,
+        row_code: first.row,
+        position_number: first.position,
+        level_number: first.level,
+      }),
+    );
     if (!parsed.success) {
       return {
         ok: false,
@@ -400,6 +504,7 @@ export async function savePalletBatchAction(
 
     validated.push({
       values: parsed.data,
+      items: resolveItems(parsed.data),
       locations: parsedLocations as NonNullable<
         (typeof parsedLocations)[number]
       >[],
@@ -434,11 +539,18 @@ export async function savePalletBatchAction(
       has_sticker: boolean;
       status: "normal" | "hold" | "ret";
       expiry_date: string | null;
+      metadata: Json;
     }[] = [];
     const warnings = new Set<string>();
+    const cartonTargets = new Map<
+      string,
+      { item_name: string; batch_code: string; carton_packing: number }
+    >();
 
     for (const entry of validated) {
       const input = palletSchema.parse(entry.values);
+      const primary = derivePrimaryItem(entry.items);
+      const metadata = buildPalletMetadata({}, entry.items);
       const companyName = input.company_name ?? "";
       let companyId = companyCache.get(companyName);
       if (companyId === undefined) {
@@ -451,12 +563,20 @@ export async function savePalletBatchAction(
       );
       if (free.length === 0) continue;
 
-      const warning = await duplicateWarning({
-        itemName: input.item_name,
-        batchCode: input.batch_code ?? "",
-        companyId,
-      });
+      const warning = await duplicateWarningsForItems(entry.items, companyId);
       if (warning) warnings.add(warning);
+
+      for (const item of entry.items) {
+        if (item.carton_packing === null || !item.batch_code) continue;
+        cartonTargets.set(
+          `${item.item_name}\u0000${item.batch_code}`,
+          {
+            item_name: item.item_name,
+            batch_code: item.batch_code,
+            carton_packing: item.carton_packing,
+          },
+        );
+      }
 
       for (const location of free) {
         rows.push({
@@ -464,13 +584,14 @@ export async function savePalletBatchAction(
           position_number: location.position,
           level_number: location.level,
           company_id: companyId,
-          item_name: input.item_name,
-          batch_code: input.batch_code || null,
-          quantity: input.quantity,
-          carton_packing: input.carton_packing,
-          has_sticker: input.has_sticker,
+          item_name: primary.item_name,
+          batch_code: primary.batch_code,
+          quantity: primary.quantity,
+          carton_packing: primary.carton_packing,
+          has_sticker: primary.has_sticker,
           status: input.status,
-          expiry_date: input.expiry_date || null,
+          expiry_date: primary.expiry_date,
+          metadata,
         });
       }
     }
@@ -485,19 +606,6 @@ export async function savePalletBatchAction(
     const { error } = await supabase.from("pallets").insert(rows);
     if (error) throw error;
 
-    const cartonTargets = new Map<
-      string,
-      { item_name: string; batch_code: string; carton_packing: number }
-    >();
-    for (const row of rows) {
-      if (row.carton_packing === null || !row.batch_code) continue;
-      const key = `${row.item_name}\u0000${row.batch_code}`;
-      cartonTargets.set(key, {
-        item_name: row.item_name,
-        batch_code: row.batch_code,
-        carton_packing: row.carton_packing,
-      });
-    }
     for (const target of cartonTargets.values()) {
       await propagateCartonPacking(supabase, target);
     }
@@ -538,6 +646,88 @@ export async function withdrawPalletAction(
 
   try {
     const supabase = await getPalletsClient();
+    const { data: palletRow, error: palletError } = await supabase
+      .from("pallets")
+      .select(
+        "id, item_name, batch_code, quantity, carton_packing, expiry_date, has_sticker, metadata",
+      )
+      .eq("location_code", parsed.data.location)
+      .maybeSingle();
+    if (palletError) throw palletError;
+
+    if (palletRow) {
+      const items = getPalletItems(palletRow);
+      if (items.length > 1) {
+        const itemIndex = parsed.data.item_index ?? 0;
+        const selected = items[itemIndex];
+        if (!selected) {
+          return { ok: false, message: "المادة المحددة غير موجودة في الباليت" };
+        }
+        if (selected.quantity === null) {
+          return {
+            ok: false,
+            message: `لا توجد كمية مسجلة للمادة «${selected.item_name}»`,
+          };
+        }
+        if (parsed.data.quantity > selected.quantity) {
+          return {
+            ok: false,
+            message: `الكمية المطلوبة أكبر من المتوفر من «${selected.item_name}» (${selected.quantity})`,
+          };
+        }
+
+        const remainingItem = selected.quantity - parsed.data.quantity;
+        const updatedItems = items
+          .map((item, index) =>
+            index === itemIndex
+              ? { ...item, quantity: remainingItem }
+              : item,
+          )
+          .filter((item) => item.quantity === null || item.quantity > 0);
+
+        if (updatedItems.length === 0) {
+          const { error } = await supabase
+            .from("pallets")
+            .delete()
+            .eq("id", palletRow.id);
+          if (error) throw error;
+          revalidateWarehouse();
+          return {
+            ok: true,
+            message: "تم سحب الكمية وإخلاء الموقع",
+            data: { remaining: 0, cleared: true },
+          };
+        }
+
+        const primary = derivePrimaryItem(updatedItems);
+        const metadata = buildPalletMetadata(
+          palletRow.metadata ?? {},
+          updatedItems,
+        );
+        const { error } = await supabase
+          .from("pallets")
+          .update({
+            item_name: primary.item_name,
+            batch_code: primary.batch_code,
+            quantity: primary.quantity,
+            carton_packing: primary.carton_packing,
+            expiry_date: primary.expiry_date,
+            has_sticker: primary.has_sticker,
+            metadata,
+          })
+          .eq("id", palletRow.id);
+        if (error) throw error;
+
+        revalidateWarehouse();
+        const remaining = primary.quantity ?? 0;
+        return {
+          ok: true,
+          message: `تم السحب من «${selected.item_name}»، الكمية المتبقية للباليت: ${remaining}`,
+          data: { remaining, cleared: false },
+        };
+      }
+    }
+
     const { data, error } = await supabase.rpc("withdraw_quantity", {
       p_location: parsed.data.location,
       p_quantity: parsed.data.quantity,
@@ -596,6 +786,30 @@ export async function movePalletAction(
       return { ok: false, message: "اختر موقعاً مختلفاً عن الموقع الحالي" };
     }
 
+    const { data: sourcePallet, error: sourceError } = await supabase
+      .from("pallets")
+      .select(
+        "id, item_name, batch_code, quantity, carton_packing, expiry_date, has_sticker, status, company_id, metadata, location_code",
+      )
+      .eq("location_code", source)
+      .maybeSingle();
+    if (sourceError) throw sourceError;
+    if (!sourcePallet) {
+      return { ok: false, message: `الموقع ${source} غير موجود` };
+    }
+
+    const items = getPalletItems(sourcePallet);
+    const itemIndex = parsed.data.item_index;
+    const isPartialMove =
+      typeof itemIndex === "number" && items.length > 1;
+    if (
+      typeof itemIndex === "number" &&
+      items.length > 1 &&
+      !items[itemIndex]
+    ) {
+      return { ok: false, message: "المادة المحددة غير موجودة في الباليت" };
+    }
+
     const { data: occupant, error: occupantError } = await supabase
       .from("pallets")
       .select("id, item_name, location_code")
@@ -616,16 +830,6 @@ export async function movePalletAction(
         };
       }
 
-      const { data: sourcePallet, error: sourceError } = await supabase
-        .from("pallets")
-        .select("id")
-        .eq("location_code", source)
-        .maybeSingle();
-      if (sourceError) throw sourceError;
-      if (!sourcePallet) {
-        return { ok: false, message: `الموقع ${source} غير موجود` };
-      }
-
       if (!hasPermission(user, "inventory.delete")) {
         return { ok: false, message: "حذف الباليت القديم يتطلب صلاحية حذف المخزون" };
       }
@@ -636,22 +840,95 @@ export async function movePalletAction(
       if (deleteError) throw deleteError;
     }
 
-    const { data, error } = await supabase.rpc("move_pallet", {
-      p_source: source,
-      p_row: row_code,
-      p_position: position_number,
-      p_level: level_number,
+    if (!isPartialMove) {
+      const { data, error } = await supabase.rpc("move_pallet", {
+        p_source: source,
+        p_row: row_code,
+        p_position: position_number,
+        p_level: level_number,
+      });
+      if (error) throw error;
+
+      revalidateWarehouse();
+      const result = data as unknown as { destination: string };
+      return {
+        ok: true,
+        message: `تم نقل الباليت إلى ${result.destination}${
+          occupant ? " وحذف الباليت القديم" : ""
+        }`,
+        data: result,
+      };
+    }
+
+    const selected = items[itemIndex!]!;
+    const remainingItems = items.filter((_, index) => index !== itemIndex);
+
+    const { data: inserted, error: insertError } = await supabase
+      .from("pallets")
+      .insert({
+        row_code,
+        position_number,
+        level_number,
+        company_id: sourcePallet.company_id,
+        item_name: selected.item_name,
+        batch_code: selected.batch_code,
+        quantity: selected.quantity,
+        carton_packing: selected.carton_packing,
+        has_sticker: selected.has_sticker,
+        status: sourcePallet.status,
+        expiry_date: selected.expiry_date,
+        metadata: buildPalletMetadata({}, [selected]),
+      })
+      .select("id")
+      .single();
+    if (insertError) throw insertError;
+
+    const newPrimary = derivePrimaryItem(remainingItems);
+    const sourceMetadata = buildPalletMetadata(
+      sourcePallet.metadata ?? {},
+      remainingItems,
+    );
+    const { error: updateError } = await supabase
+      .from("pallets")
+      .update({
+        item_name: newPrimary.item_name,
+        batch_code: newPrimary.batch_code,
+        quantity: newPrimary.quantity,
+        carton_packing: newPrimary.carton_packing,
+        expiry_date: newPrimary.expiry_date,
+        has_sticker: newPrimary.has_sticker,
+        metadata: sourceMetadata,
+      })
+      .eq("id", sourcePallet.id);
+    if (updateError) {
+      await supabase.from("pallets").delete().eq("id", inserted.id);
+      throw updateError;
+    }
+
+    const { error: logError } = await supabase.from("activity_logs").insert({
+      action_type: "move",
+      item_name: selected.item_name,
+      company_id: sourcePallet.company_id,
+      batch_code: selected.batch_code,
+      quantity: selected.quantity,
+      source_location: source,
+      destination_location: destination,
+      user_id: user.id,
+      metadata: {
+        status: sourcePallet.status,
+        partial: true,
+        moved_item: selected.item_name,
+      },
     });
-    if (error) throw error;
+    if (logError) console.warn("partial move activity log error:", logError);
 
     revalidateWarehouse();
-    const result = data as unknown as { destination: string };
     return {
       ok: true,
-      message: `تم نقل الباليت إلى ${result.destination}${
+      message: `تم نقل المادة «${selected.item_name}» إلى ${destination}${
         occupant ? " وحذف الباليت القديم" : ""
       }`,
-      data: result,
+      data: { destination },
     };
   } catch (error) {
     return { ok: false, message: formatDbError(error, "تعذر نقل الباليت") };

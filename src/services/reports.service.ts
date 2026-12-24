@@ -1,3 +1,4 @@
+import { getPalletItems } from "@/lib/pallet-items";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTION_LABELS, STATUS_LABELS } from "@/types/domain";
 import { formatDate, formatDateTime, toCsv } from "@/lib/utils";
@@ -28,15 +29,21 @@ export async function buildInventoryRows(): Promise<ReportRow[]> {
       "الحالة",
       "تاريخ الانتهاء",
       "مكان التخزين",
+      "تعبئة الكرتون",
+      "الستيكر",
     ],
-    ...pallets.map((pallet) => [
-      pallet.item_name,
-      pallet.batch_code ?? "",
-      pallet.quantity ?? "",
-      STATUS_LABELS[pallet.status] ?? pallet.status,
-      pallet.expiry_date ?? "",
-      pallet.location_code,
-    ]),
+    ...pallets.flatMap((pallet) =>
+      getPalletItems(pallet).map((item) => [
+        item.item_name,
+        item.batch_code ?? "",
+        item.quantity ?? "",
+        STATUS_LABELS[pallet.status] ?? pallet.status,
+        item.expiry_date ?? "",
+        pallet.location_code,
+        item.carton_packing ?? "",
+        item.has_sticker ? "مع ستيكر" : "بدون ستيكر",
+      ]),
+    ),
   ];
 }
 
@@ -158,17 +165,19 @@ export async function buildExpiringReport(): Promise<ReportFile> {
   ];
 
   for (const pallet of pallets) {
-    if (!pallet.expiry_date || pallet.expiry_date > limitISO) continue;
-    rows.push([
-      "باليت",
-      pallet.location_code,
-      pallet.company_name ?? "",
-      pallet.item_name,
-      pallet.batch_code ?? "",
-      pallet.quantity ?? "",
-      STATUS_LABELS[pallet.status] ?? pallet.status,
-      formatDate(pallet.expiry_date),
-    ]);
+    for (const item of getPalletItems(pallet)) {
+      if (!item.expiry_date || item.expiry_date > limitISO) continue;
+      rows.push([
+        "باليت",
+        pallet.location_code,
+        pallet.company_name ?? "",
+        item.item_name,
+        item.batch_code ?? "",
+        item.quantity ?? "",
+        STATUS_LABELS[pallet.status] ?? pallet.status,
+        formatDate(item.expiry_date),
+      ]);
+    }
   }
 
   for (const piece of pieces) {

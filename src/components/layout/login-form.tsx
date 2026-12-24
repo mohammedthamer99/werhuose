@@ -83,8 +83,7 @@ export function LoginForm() {
       <SubmitButton />
 
       <p className="text-center text-[11px] leading-5 text-muted">
-        لا يوجد تسجيل ذاتي. يتم إنشاء الحسابات من قسم «إدارة الحسابات» بواسطة
-        الحسابات المصرّح لها فقط.
+        لا يوجد تسجيل ذاتي. للحصول على حساب تواصل مع مدير النظام.
       </p>
     </form>
   );

@@ -310,17 +310,25 @@ export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
         .range(from, to),
     ),
     fetchAllRows((from, to) =>
-      admin.from("pieces").select("*").order("item_name").range(from, to),
+      admin
+        .from("pieces")
+        .select("*")
+        .order("item_name")
+        .order("id")
+        .range(from, to),
     ),
-    admin
-      .from("activity_logs")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(50000),
+    fetchAllRows((from, to) =>
+      admin
+        .from("activity_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    ),
     admin.from("profiles").select("id, full_name, role, created_at"),
   ]);
 
-  for (const result of [companies, activity, profiles]) {
+  for (const result of [companies, profiles]) {
     if (result.error) throw result.error;
   }
 
@@ -331,7 +339,7 @@ export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
     companies: companies.data ?? [],
     pallets,
     pieces,
-    activity_logs: activity.data ?? [],
+    activity_logs: activity,
     profiles: profiles.data ?? [],
   };
 }

@@ -81,27 +81,23 @@ export async function GET() {
       range: "A1:Z100000",
     });
 
-    // Prepare values for writing (all values converted to strings)
-    const values: string[][] = [["اسم المادة", "الباج نمر", "الكمية", "الحالة", "تاريخ الانتهاء", "مكان التخزين"]];
+    // Rows already include the header row at index 0; write them as-is so
+    // the sheet never gets a duplicated header row.
+    const values: string[][] = rows.map((row) => row.map((value) => String(value)));
     const colorRequests: ColorRequest[] = [];
 
-    for (let i = 0; i < rows.length; i++) {
+    for (let i = 1; i < rows.length; i++) {
       const row = rows[i];
       const locationCode = row[5] || "";
       const status = row[3] || "";
       const levelInfo = locationCode.match(/^([A-K])-(\d{1,2})-(\d{1,2})$/);
 
-      // Add the row values (all converted to strings)
-      values.push(row.map(String));
-
-      // Add color request for the status cell (column D, index 3)
-      // Row i+2 because row 1 is header, row 2 is first data row (0-indexed: startRowIndex = 1)
-      // Column D = index 3 (0-indexed: A=0, B=1, C=2, D=3)
+      // Row 1 is the header, so data row i maps to 0-based sheet row index i.
       if (status) {
         colorRequests.push({
           sheetId: 0,  // Default first sheet
-          startRowIndex: i + 1,
-          endRowIndex: i + 2,
+          startRowIndex: i,
+          endRowIndex: i + 1,
           startColumnIndex: 3,   // Column D
           endColumnIndex: 4,
           color: getStatusColor(status),
@@ -114,8 +110,8 @@ export async function GET() {
         if (level >= 1 && level <= 5 && levelColors[level]) {
           colorRequests.push({
             sheetId: 0,  // Default first sheet
-            startRowIndex: i + 1,
-            endRowIndex: i + 2,
+            startRowIndex: i,
+            endRowIndex: i + 1,
             startColumnIndex: 5,   // Column F (0-indexed: F=5)
             endColumnIndex: 6,     // One column only (F)
             color: levelColors[level],

@@ -62,19 +62,6 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
-    key: "accounts",
-    label: "إدارة الحسابات",
-    description: "إنشاء الحسابات وتعديل صلاحياتها وتعطيلها.",
-    operations: [
-      { key: "accounts.view", label: "عرض قسم إدارة الحسابات" },
-      { key: "accounts.create", label: "إنشاء حساب جديد" },
-      { key: "accounts.edit", label: "تعديل بيانات الحساب" },
-      { key: "accounts.permissions", label: "إدارة الأدوار والصلاحيات" },
-      { key: "accounts.disable", label: "تعطيل وتفعيل الحسابات" },
-      { key: "accounts.reset_password", label: "إعادة تعيين كلمات المرور" },
-    ],
-  },
-  {
     key: "settings",
     label: "الإعدادات",
     description: "معلومات النظام والترحيل والنسخ الاحتياطي.",
@@ -97,12 +84,6 @@ export const PERMISSION_LABELS = Object.fromEntries(
     group.operations.map((operation) => [operation.key, operation.label]),
   ),
 ) as Record<PermissionKey, string>;
-
-export const ACCOUNT_EMAIL_DOMAIN = "accounts.mustawadi.app";
-
-export function authEmailForUsername(username: string): string {
-  return `${username.trim().toLowerCase()}@${ACCOUNT_EMAIL_DOMAIN}`;
-}
 
 export function isPermissionKey(value: unknown): value is PermissionKey {
   return (
@@ -149,59 +130,9 @@ export function hasAnyPermission(
   return permissions.some((permission) => user.permissions.includes(permission));
 }
 
-export function canAssignRole(
-  actorRole: string,
-  targetRole: string,
-): boolean {
-  if (actorRole === "super_admin") return true;
-  if (actorRole === "admin") return targetRole === "employee";
-  return false;
-}
-
-export function canActorGrantPermissions(
-  actor: { role: string; permissions: readonly string[] },
-  requested: readonly string[],
-): boolean {
-  const effective = getEffectivePermissions(actor.role, actor.permissions);
-  if (actor.role === "super_admin") return true;
-  const allowed = new Set<string>(effective);
-  return requested.every((permission) => allowed.has(permission));
-}
-
-export function canManageAccount(
-  actor: {
-    id: string;
-    role: string;
-    permissions: readonly string[];
-  },
-  target: {
-    id: string;
-    role: string;
-    permissions: readonly string[];
-  },
-): boolean {
-  if (actor.id === target.id) return false;
-  if (target.role === "super_admin") return false;
-  if (actor.role === "super_admin") return true;
-  if (actor.role !== "admin") return false;
-  if (target.role !== "employee") return false;
-  return canActorGrantPermissions(
-    actor,
-    getEffectivePermissions(target.role, target.permissions),
-  );
-}
-
-export function canAccessAccounts(user: {
-  role: string;
-  permissions: readonly string[];
-}): boolean {
-  return isAdminRole(user.role) && hasPermission(user, "accounts.view");
-}
-
 const LANDING_ROUTES: {
   href: string;
   permission: PermissionKey;
-  adminOnly?: boolean;
 }[] = [
   { href: "/dashboard", permission: "dashboard.view" },
   { href: "/inventory", permission: "inventory.view" },
@@ -209,7 +140,6 @@ const LANDING_ROUTES: {
   { href: "/stickers", permission: "stickers.view" },
   { href: "/reports", permission: "reports.view" },
   { href: "/activity-log", permission: "activity_log.view" },
-  { href: "/accounts", permission: "accounts.view", adminOnly: true },
   { href: "/settings", permission: "settings.view" },
 ];
 
@@ -217,10 +147,8 @@ export function landingPathFor(user: {
   role: string;
   permissions: readonly string[];
 }): string {
-  const route = LANDING_ROUTES.find(
-    (item) =>
-      (!item.adminOnly || isAdminRole(user.role)) &&
-      hasPermission(user, item.permission),
+  const route = LANDING_ROUTES.find((item) =>
+    hasPermission(user, item.permission),
   );
   return route?.href ?? "/forbidden";
 }

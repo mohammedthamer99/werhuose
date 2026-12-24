@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeArabic } from "@/lib/utils";
 import type { Database } from "@/types/database.types";
@@ -127,6 +128,7 @@ export async function listActivityLogs(
 
     const { data, error, count } = await query
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(from, to);
 
     if (error) {
@@ -171,27 +173,32 @@ export async function listAllActivityForExport(
 ): Promise<ActivityLog[]> {
   try {
     const supabase = client ?? (await createClient());
-    let query = supabase.from("activity_logs").select("*");
+    const baseQuery = () => {
+      let query = supabase.from("activity_logs").select("*");
 
-    if (filters.action && filters.action !== "all") {
-      query = query.eq("action_type", filters.action);
-    }
-    if (filters.companyId && filters.companyId !== "all") {
-      query = query.eq("company_id", filters.companyId);
-    }
-    if (filters.dateFrom) {
-      query = query.gte("created_at", `${filters.dateFrom}T00:00:00Z`);
-    }
-    if (filters.dateTo) {
-      query = query.lte("created_at", `${filters.dateTo}T23:59:59Z`);
-    }
+      if (filters.action && filters.action !== "all") {
+        query = query.eq("action_type", filters.action);
+      }
+      if (filters.companyId && filters.companyId !== "all") {
+        query = query.eq("company_id", filters.companyId);
+      }
+      if (filters.dateFrom) {
+        query = query.gte("created_at", `${filters.dateFrom}T00:00:00Z`);
+      }
+      if (filters.dateTo) {
+        query = query.lte("created_at", `${filters.dateTo}T23:59:59Z`);
+      }
 
-    const { data, error } = await query
-      .order("created_at", { ascending: false })
-      .limit(5000);
+      return query
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false });
+    };
 
-    if (error) return [];
-    return attachNames(data ?? [], supabase);
+    const rows = await fetchAllRows((from, to) =>
+      baseQuery().range(from, to),
+    );
+
+    return attachNames(rows, supabase);
   } catch {
     return [];
   }

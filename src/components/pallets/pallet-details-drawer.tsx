@@ -24,8 +24,10 @@ import { ExpiryBadge } from "@/components/ui/expiry-badge";
 import { useToast } from "@/components/ui/toast";
 import {
   buildLocation,
+  maxLevelForRow,
   WAREHOUSE_ROWS,
 } from "@/lib/locations";
+import { getPalletItems } from "@/lib/pallet-items";
 import { formatDateTime, formatQuantity } from "@/lib/utils";
 import type { Pallet } from "@/types/domain";
 import { PalletFormDialog } from "./pallet-form-dialog";
@@ -69,14 +71,26 @@ export function PalletDetailsDrawer({
   const [clearOpen, setClearOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [withdrawQty, setWithdrawQty] = useState("");
+  const [withdrawItemIndex, setWithdrawItemIndex] = useState("0");
   const [moveRow, setMoveRow] = useState("A");
   const [movePos, setMovePos] = useState("1");
   const [moveLevel, setMoveLevel] = useState("1");
+  const [moveItemIndex, setMoveItemIndex] = useState("all");
 
   if (!pallet) return null;
 
   const quantity = pallet.quantity;
-  const cartonPacking = pallet.carton_packing;
+  const items = getPalletItems(pallet);
+  const isMulti = items.length > 1;
+  const selectedWithdrawItem =
+    isMulti
+      ? items[Math.min(items.length - 1, Number(withdrawItemIndex) || 0)] ?? null
+      : null;
+  const withdrawAvailableQuantity = selectedWithdrawItem
+    ? selectedWithdrawItem.quantity
+    : quantity;
+  const cartonPacking =
+    selectedWithdrawItem?.carton_packing ?? pallet.carton_packing;
   const hasCartonPacking = cartonPacking !== null && cartonPacking > 0;
   const withdrawValue = Number(withdrawQty);
   const showWithdrawBreakdown =
@@ -89,7 +103,7 @@ export function PalletDetailsDrawer({
   const withdrawPieces = showWithdrawBreakdown
     ? Math.round((withdrawValue - withdrawCartons * cartonPacking) * 1000) / 1000
     : 0;
-  const maxMoveLevel = 5;
+  const maxMoveLevel = maxLevelForRow(moveRow);
   const destination = buildLocation(
     moveRow,
     Math.min(54, Math.max(1, Number(movePos) || 1)),
@@ -110,7 +124,25 @@ export function PalletDetailsDrawer({
       toast({ title: "اكتب كمية صحيحة أكبر من صفر", variant: "error" });
       return;
     }
-    if (quantity !== null && value > quantity) {
+    if (isMulti && selectedWithdrawItem) {
+      if (selectedWithdrawItem.quantity === null) {
+        toast({
+          title: "لا توجد كمية مسجلة لهذه المادة",
+          variant: "error",
+        });
+        return;
+      }
+      if (value > selectedWithdrawItem.quantity) {
+        toast({
+          title: "الكمية المطلوبة أكبر من المتوفر",
+          description: `المتوفر من ${selectedWithdrawItem.item_name}: ${formatQuantity(
+            selectedWithdrawItem.quantity,
+          )}`,
+          variant: "error",
+        });
+        return;
+      }
+    } else if (quantity !== null && value > quantity) {
       toast({
         title: "الكمية المطلوبة أكبر من المتوفر",
         description: `المتوفر حالياً ${formatQuantity(quantity)}`,
@@ -122,6 +154,9 @@ export function PalletDetailsDrawer({
     const result = await withdrawPalletAction({
       location: pallet.location_code,
       quantity: value,
+      ...(isMulti
+        ? { item_index: Number(withdrawItemIndex) || 0 }
+        : {}),
     });
     setLoading(false);
     if (!result.ok) {
@@ -140,6 +175,9 @@ export function PalletDetailsDrawer({
         row_code: moveRow,
         position_number: movePos,
         level_number: moveLevel,
+        ...(isMulti && moveItemIndex !== "all"
+          ? { item_index: Number(moveItemIndex) }
+          : {}),
       },
       { replaceOccupied },
     );
@@ -181,7 +219,11 @@ export function PalletDetailsDrawer({
         open={open}
         onClose={onClose}
         title={`الباليت ${pallet.location_code}`}
-        description={pallet.item_name}
+        description={
+          isMulti
+            ? `${pallet.item_name} +${items.length - 1}`
+            : pallet.item_name
+        }
         footer={
           <>
             {canEdit ? (
@@ -195,6 +237,7 @@ export function PalletDetailsDrawer({
                 variant="secondary"
                 onClick={() => {
                   setWithdrawQty("");
+                  setWithdrawItemIndex("0");
                   setWithdrawOpen(true);
                 }}
               >
@@ -209,6 +252,7 @@ export function PalletDetailsDrawer({
                   setMoveRow(pallet.row_code);
                   setMovePos(String(pallet.position_number));
                   setMoveLevel(String(pallet.level_number));
+                  setMoveItemIndex("all");
                   setMoveOpen(true);
                 }}
               >
@@ -236,14 +280,64 @@ export function PalletDetailsDrawer({
         </div>
 
         <div className="rounded-xl border border-line px-3">
-          <DetailRow label="اسم المادة">{pallet.item_name}</DetailRow>
+          {isMulti ? (
+            <div className="border-b border-line py-2.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-xs text-muted">
+                  المواد ({items.length})
+                </span>
+                <span className="text-xs font-semibold text-ink">
+                  الإجمالي:{" "}
+                  {quantity === null ? "غير مسجل" : formatQuantity(quantity)}
+                </span>
+              </div>
+              <ul className="space-y-1.5">
+                {items.map((item, index) => (
+                  <li
+                    key={`${item.item_name}-${index}`}
+                    className="rounded-lg border border-line bg-elevated/50 px-2.5 py-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-ink">
+                        {item.item_name}
+                      </span>
+                      <span className="shrink-0 text-[11px] font-bold text-brand">
+                        {item.quantity === null
+                          ? "—"
+                          : formatQuantity(item.quantity)}
+                      </span>
+                    </div>
+                    <p
+                      className="mt-0.5 font-mono text-[10px] text-muted"
+                      dir="ltr"
+                    >
+                      {item.batch_code ?? "بدون باتش"}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <ExpiryBadge expiry={item.expiry_date} />
+                      {item.has_sticker ? <StickerBadge /> : null}
+                      {item.carton_packing !== null ? (
+                        <span className="text-[10px] text-muted">
+                          تعبئة: {formatQuantity(item.carton_packing)} قطعة
+                        </span>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <>
+              <DetailRow label="اسم المادة">{pallet.item_name}</DetailRow>
+              <DetailRow label="كود المادة (الباتش)">
+                <span dir="ltr">{pallet.batch_code ?? "—"}</span>
+              </DetailRow>
+              <DetailRow label="الكمية الحالية">
+                {quantity === null ? "غير مسجلة" : formatQuantity(quantity)}
+              </DetailRow>
+            </>
+          )}
           <DetailRow label="الشركة / الوكالة">{pallet.company_name ?? "—"}</DetailRow>
-          <DetailRow label="كود المادة (الباتش)">
-            <span dir="ltr">{pallet.batch_code ?? "—"}</span>
-          </DetailRow>
-          <DetailRow label="الكمية الحالية">
-            {quantity === null ? "غير مسجلة" : formatQuantity(quantity)}
-          </DetailRow>
           <DetailRow label="الستيكر">
             {pallet.has_sticker ? "مع ستيكر" : "بدون ستيكر"}
           </DetailRow>
@@ -283,7 +377,15 @@ export function PalletDetailsDrawer({
         open={withdrawOpen}
         onClose={() => setWithdrawOpen(false)}
         title="سحب كمية من الباليت"
-        description={`الموقع ${pallet.location_code} · المتوفر ${formatQuantity(quantity)}`}
+        description={
+          selectedWithdrawItem
+            ? `الموقع ${pallet.location_code} · ${selectedWithdrawItem.item_name} · المتوفر ${
+                selectedWithdrawItem.quantity === null
+                  ? "غير مسجل"
+                  : formatQuantity(selectedWithdrawItem.quantity)
+              }`
+            : `الموقع ${pallet.location_code} · المتوفر ${formatQuantity(quantity)}`
+        }
         size="sm"
         footer={
           <>
@@ -297,13 +399,43 @@ export function PalletDetailsDrawer({
           </>
         }
       >
+        {isMulti ? (
+          <div className="mb-3">
+            <Field label="المادة المطلوب السحب منها">
+              <Select
+                aria-label="المادة"
+                value={withdrawItemIndex}
+                onChange={(event) => setWithdrawItemIndex(event.target.value)}
+              >
+                {items.map((item, index) => (
+                  <option
+                    key={`${item.item_name}-${index}`}
+                    value={String(index)}
+                    disabled={item.quantity === null}
+                  >
+                    {item.item_name}
+                    {item.batch_code ? ` · ${item.batch_code}` : ""} —{" "}
+                    {item.quantity === null
+                      ? "غير مسجل"
+                      : formatQuantity(item.quantity)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+        ) : null}
         <Field
           label="الكمية المطلوب سحبها"
-          hint="إذا أصبح الرصيد صفراً يتم إخلاء الموقع تلقائياً."
+          hint={
+            isMulti
+              ? "إذا وصلت كمية المادة إلى صفر تُحذف من الباليت. وإذا لم يتبقَّ أي مادة يُخلّى الموقع."
+              : "إذا أصبح الرصيد صفراً يتم إخلاء الموقع تلقائياً."
+          }
         >
           <Input
             type="number"
             min={1}
+            max={withdrawAvailableQuantity ?? undefined}
             step="any"
             inputMode="decimal"
             value={withdrawQty}
@@ -347,7 +479,7 @@ export function PalletDetailsDrawer({
       <Dialog
         open={moveOpen}
         onClose={() => setMoveOpen(false)}
-        title="نقل الباليت"
+        title={isMulti ? "نقل الباليت أو مادة محددة" : "نقل الباليت"}
         description={`من ${pallet.location_code} إلى الموقع الجديد`}
         footer={
           <>
@@ -367,9 +499,54 @@ export function PalletDetailsDrawer({
             {destination}
           </span>
         </div>
+        {isMulti ? (
+          <div className="mb-3">
+            <Field
+              label="نوع النقل"
+              hint="يمكنك نقل مادة واحدة فقط أو نقل الباليت بالكامل بكل مواده"
+            >
+              <Select
+                aria-label="نوع النقل"
+                value={moveItemIndex}
+                onChange={(event) => setMoveItemIndex(event.target.value)}
+              >
+                <option value="all">
+                  نقل الباليت بالكامل ({items.length} مواد)
+                </option>
+                {items.map((item, index) => (
+                  <option
+                    key={`${item.item_name}-${index}`}
+                    value={String(index)}
+                  >
+                    نقل المادة: {item.item_name}
+                    {item.batch_code ? ` · ${item.batch_code}` : ""} —{" "}
+                    {item.quantity === null
+                      ? "الكمية غير مسجلة"
+                      : formatQuantity(item.quantity)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <p className="mt-2 rounded-lg bg-elevated px-3 py-2 text-[11px] leading-5 text-muted">
+              {moveItemIndex === "all"
+                ? "سيتم نقل الباليت بكل مواده إلى الموقع الجديد، ويُفرغ الموقع الحالي."
+                : "سيتم نقل المادة المحددة فقط إلى الموقع الجديد، وتبقى بقية المواد في الباليت بالموقع الحالي."}
+            </p>
+          </div>
+        ) : null}
         <div className="grid grid-cols-3 gap-3">
           <Field label="الصف">
-            <Select value={moveRow} onChange={(event) => setMoveRow(event.target.value)}>
+            <Select
+              value={moveRow}
+              onChange={(event) => {
+                const nextRow = event.target.value;
+                setMoveRow(nextRow);
+                const nextMax = maxLevelForRow(nextRow);
+                if (Number(moveLevel) > nextMax) {
+                  setMoveLevel(String(nextMax));
+                }
+              }}
+            >
               {WAREHOUSE_ROWS.map((row) => (
                 <option key={row} value={row}>
                   {row}
@@ -432,7 +609,11 @@ export function PalletDetailsDrawer({
         onConfirm={handleClear}
         loading={loading}
         title="إخلاء الموقع؟"
-        description={`سيتم حذف الباليت ${pallet.location_code} (${pallet.item_name}) من المخزون.`}
+        description={
+          isMulti
+            ? `سيتم حذف الباليت ${pallet.location_code} (${items.length} مواد) من المخزون.`
+            : `سيتم حذف الباليت ${pallet.location_code} (${pallet.item_name}) من المخزون.`
+        }
         confirmLabel="إخلاء الموقع"
       />
     </>
