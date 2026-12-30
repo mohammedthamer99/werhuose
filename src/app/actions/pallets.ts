@@ -71,35 +71,59 @@ function resolveItems(input: {
 }
 
 async function duplicateWarningsForItems(
+  supabase: PalletsClient,
   items: PalletItem[],
   companyId: string | null,
   excludeId?: string,
 ): Promise<string | null> {
-  const warnings: string[] = [];
+  const unique = new Map<
+    string,
+    { itemName: string; batchCode: string }
+  >();
   for (const item of items) {
-    const warning = await duplicateWarning({
-      itemName: item.item_name,
-      batchCode: item.batch_code ?? "",
-      companyId,
-      excludeId,
-    });
-    if (warning) warnings.push(warning);
+    const batchCode = item.batch_code ?? "";
+    const key = `${item.item_name}\u0000${batchCode}`;
+    if (!unique.has(key)) {
+      unique.set(key, { itemName: item.item_name, batchCode });
+    }
   }
-  return warnings.length > 0 ? Array.from(new Set(warnings)).join(" | ") : null;
+  const results = await Promise.all(
+    Array.from(unique.values()).map((item) =>
+      duplicateWarning(supabase, {
+        itemName: item.itemName,
+        batchCode: item.batchCode,
+        companyId,
+        excludeId,
+      }),
+    ),
+  );
+  const warnings = Array.from(
+    new Set(results.filter((warning): warning is string => Boolean(warning))),
+  );
+  return warnings.length > 0 ? warnings.join(" | ") : null;
 }
 
 async function propagateCartonPackingForItems(
   supabase: PalletsClient,
   items: PalletItem[],
 ): Promise<void> {
+  const targets = new Map<
+    string,
+    { item_name: string; batch_code: string; carton_packing: number }
+  >();
   for (const item of items) {
-    if (item.carton_packing === null) continue;
-    await propagateCartonPacking(supabase, {
+    if (item.carton_packing === null || !item.batch_code) continue;
+    targets.set(`${item.item_name}\u0000${item.batch_code}`, {
       item_name: item.item_name,
       batch_code: item.batch_code,
       carton_packing: item.carton_packing,
     });
   }
+  await Promise.all(
+    Array.from(targets.values()).map((target) =>
+      propagateCartonPacking(supabase, target),
+    ),
+  );
 }
 
 async function propagateCartonPacking(
@@ -127,13 +151,15 @@ async function propagateCartonPacking(
   }
 }
 
-async function duplicateWarning(input: {
-  itemName: string;
-  batchCode: string;
-  companyId: string | null;
-  excludeId?: string;
-}): Promise<string | null> {
-  const supabase = await getPalletsClient();
+async function duplicateWarning(
+  supabase: PalletsClient,
+  input: {
+    itemName: string;
+    batchCode: string;
+    companyId: string | null;
+    excludeId?: string;
+  },
+): Promise<string | null> {
   let query = supabase
     .from("pallets")
     .select("location_code, quantity")
@@ -238,13 +264,10 @@ export async function savePalletAction(
       savedId = data.id;
     }
 
-    await propagateCartonPackingForItems(supabase, items);
-
-    const warning = await duplicateWarningsForItems(
-      items,
-      companyId,
-      savedId,
-    );
+    const [warning] = await Promise.all([
+      duplicateWarningsForItems(supabase, items, companyId, savedId),
+      propagateCartonPackingForItems(supabase, items),
+    ]);
 
     revalidateWarehouse();
     return {
@@ -378,7 +401,11 @@ export async function savePalletsAction(
       };
     }
 
-    const warning = await duplicateWarningsForItems(items, companyId);
+    const warning = await duplicateWarningsForItems(
+      supabase,
+      items,
+      companyId,
+    );
 
     const { error } = await supabase.from("pallets").insert(
       free.map((location) => ({
@@ -526,7 +553,15 @@ export async function savePalletBatchAction(
     );
     const skipped = allCodes.filter((code) => occupied.has(code));
 
-    const companyCache = new Map<string, string | null>();
+    const companyNames = Array.from(
+      new Set(validated.map((entry) => entry.values.company_name ?? "")),
+    );
+    const resolvedCompanies = await Promise.all(
+      companyNames.map(
+        async (name) => [name, await resolveCompanyId(supabase, name)] as const,
+      ),
+    );
+    const companyCache = new Map<string, string | null>(resolvedCompanies);
     const rows: {
       row_code: string;
       position_number: number;
@@ -541,7 +576,10 @@ export async function savePalletBatchAction(
       expiry_date: string | null;
       metadata: Json;
     }[] = [];
-    const warnings = new Set<string>();
+    const warningTargets: {
+      items: PalletItem[];
+      companyId: string | null;
+    }[] = [];
     const cartonTargets = new Map<
       string,
       { item_name: string; batch_code: string; carton_packing: number }
@@ -552,19 +590,14 @@ export async function savePalletBatchAction(
       const primary = derivePrimaryItem(entry.items);
       const metadata = buildPalletMetadata({}, entry.items);
       const companyName = input.company_name ?? "";
-      let companyId = companyCache.get(companyName);
-      if (companyId === undefined) {
-        companyId = await resolveCompanyId(supabase, companyName);
-        companyCache.set(companyName, companyId);
-      }
+      const companyId = companyCache.get(companyName) ?? null;
 
       const free = entry.locations.filter(
         (location) => !occupied.has(location.code),
       );
       if (free.length === 0) continue;
 
-      const warning = await duplicateWarningsForItems(entry.items, companyId);
-      if (warning) warnings.add(warning);
+      warningTargets.push({ items: entry.items, companyId });
 
       for (const item of entry.items) {
         if (item.carton_packing === null || !item.batch_code) continue;
@@ -603,12 +636,27 @@ export async function savePalletBatchAction(
       };
     }
 
+    const warningResults = await Promise.all(
+      warningTargets.map((target) =>
+        duplicateWarningsForItems(
+          supabase,
+          target.items,
+          target.companyId,
+        ),
+      ),
+    );
+    const warnings = new Set(
+      warningResults.filter((warning): warning is string => Boolean(warning)),
+    );
+
     const { error } = await supabase.from("pallets").insert(rows);
     if (error) throw error;
 
-    for (const target of cartonTargets.values()) {
-      await propagateCartonPacking(supabase, target);
-    }
+    await Promise.all(
+      Array.from(cartonTargets.values()).map((target) =>
+        propagateCartonPacking(supabase, target),
+      ),
+    );
 
     revalidateWarehouse();
     return {

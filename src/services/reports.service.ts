@@ -3,7 +3,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTION_LABELS, STATUS_LABELS } from "@/types/domain";
 import { formatDate, formatDateTime, toCsv } from "@/lib/utils";
 import { listAllActivityForExport } from "./activity-log.service";
-import { listCompaniesWithUsage } from "./companies.service";
+import {
+  companyNamesById,
+  listCompaniesWithUsage,
+} from "./companies.service";
 import { listAllPallets } from "./pallets.service";
 import { listAllPieces } from "./pieces.service";
 
@@ -20,7 +23,7 @@ function todayStamp(): string {
 
 export async function buildInventoryRows(): Promise<ReportRow[]> {
   const admin = createAdminClient();
-  const pallets = await listAllPallets(admin);
+  const pallets = await listAllPallets(admin, null);
   return [
     [
       "اسم المادة",
@@ -143,9 +146,10 @@ export async function buildCompaniesReport(): Promise<ReportFile> {
 
 export async function buildExpiringReport(): Promise<ReportFile> {
   const admin = createAdminClient();
+  const namesPromise = companyNamesById(admin);
   const [pallets, pieces] = await Promise.all([
-    listAllPallets(admin),
-    listAllPieces(admin),
+    listAllPallets(admin, namesPromise),
+    listAllPieces(admin, namesPromise),
   ]);
   const limit = new Date();
   limit.setDate(limit.getDate() + 30);

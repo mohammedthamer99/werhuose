@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   createCompanyAction,
   deleteCompanyAction,
@@ -66,12 +66,13 @@ export function CompaniesManager({
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [filter, setFilter] = useState("");
 
-  const visible = rows.filter((row) =>
-    row.name.toLowerCase().includes(filter.trim().toLowerCase()),
-  );
-  const visiblePallets = visible.reduce(
-    (sum, row) => sum + row.pallets_count,
-    0,
+  const visible = useMemo(() => {
+    const term = filter.trim().toLowerCase();
+    return rows.filter((row) => row.name.toLowerCase().includes(term));
+  }, [rows, filter]);
+  const visiblePallets = useMemo(
+    () => visible.reduce((sum, row) => sum + row.pallets_count, 0),
+    [visible],
   );
   const unassignedTotal = totals.unassigned_pallets + totals.unassigned_pieces;
 

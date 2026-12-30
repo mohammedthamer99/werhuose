@@ -135,7 +135,7 @@ export async function listActivityLogs(
       return { rows: [], total: 0, page: 1, pageSize, pageCount: 1 };
     }
 
-    const rows = await attachNames(data ?? []);
+    const rows = await attachNames(data ?? [], supabase);
     const total = count ?? 0;
     const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
@@ -161,7 +161,7 @@ export async function getRecentActivity(limit = 7): Promise<ActivityLog[]> {
       .limit(limit);
 
     if (error) return [];
-    return attachNames(data ?? []);
+    return attachNames(data ?? [], supabase);
   } catch {
     return [];
   }

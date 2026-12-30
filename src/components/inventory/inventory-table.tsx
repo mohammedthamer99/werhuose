@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, PackageSearch } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ExpiryBadge } from "@/components/ui/expiry-badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PalletDetailsDrawer } from "@/components/pallets/pallet-details-drawer";
@@ -23,7 +23,14 @@ export function InventoryTable({
   canDelete?: boolean;
 }) {
   const [selected, setSelected] = useState<Pallet | null>(null);
-  const companyNames = companies.map((company) => company.name);
+  const companyNames = useMemo(
+    () => companies.map((company) => company.name),
+    [companies],
+  );
+  const itemsByPalletId = useMemo(
+    () => new Map(rows.map((pallet) => [pallet.id, getPalletItems(pallet)])),
+    [rows],
+  );
 
   if (rows.length === 0) {
     return (
@@ -53,7 +60,7 @@ export function InventoryTable({
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((pallet) => {
-              const items = getPalletItems(pallet);
+              const items = itemsByPalletId.get(pallet.id) ?? [];
               const isMulti = items.length > 1;
               return (
               <tr
@@ -152,7 +159,7 @@ export function InventoryTable({
 
       <div className="divide-y divide-line md:hidden">
         {rows.map((pallet) => {
-          const items = getPalletItems(pallet);
+          const items = itemsByPalletId.get(pallet.id) ?? [];
           const isMulti = items.length > 1;
           return (
           <button

@@ -9,8 +9,9 @@ import { formatDbError } from "@/lib/utils";
 import { pieceSchema } from "@/lib/validations/piece";
 import type { ActionResult } from "@/types/domain";
 import {
+  countPiecesForCompany,
   findPalletMatches,
-  listAllPieces,
+  type PalletMatch,
 } from "@/services/pieces.service";
 import { resolveCompanyId } from "@/services/companies.service";
 
@@ -139,18 +140,17 @@ export async function checkPiecePalletWarning(input: {
     (!hasPermission(user, "materials.create") &&
       !hasPermission(user, "materials.edit"))
   ) {
-    return { warning: null as string | null };
+    return { matches: [] as PalletMatch[] };
   }
   try {
-    return { warning: await palletWarning(input) };
+    return { matches: await findPalletMatches(input) };
   } catch {
-    return { warning: null as string | null };
+    return { matches: [] as PalletMatch[] };
   }
 }
 
 export async function getPiecesCountForCompany(companyId: string) {
   const user = await getActionUser();
   if (!user || !hasPermission(user, "materials.view")) return 0;
-  const pieces = await listAllPieces();
-  return pieces.filter((piece) => piece.company_id === companyId).length;
+  return countPiecesForCompany(companyId);
 }

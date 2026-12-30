@@ -7,9 +7,14 @@ import { createClient } from "@/lib/supabase/server";
 import { getPalletItems } from "@/lib/pallet-items";
 import { normalizeArabic, todayISO } from "@/lib/utils";
 import type { Database } from "@/types/database.types";
-import type { Pallet, PalletStatus } from "@/types/domain";
+import type { Company, Pallet, PalletStatus } from "@/types/domain";
 import type { Paginated } from "@/types/domain";
-import { companyNamesById, findCompanyIdsBySearch } from "./companies.service";
+import {
+  companyNamesById,
+  companyNamesByIds,
+  findCompanyIdsBySearch,
+  listCompanies,
+} from "./companies.service";
 
 type DbClient = SupabaseClient<Database>;
 
@@ -33,6 +38,16 @@ export type PalletFilters = {
   pageSize?: number;
 };
 
+export type PalletsPageData = {
+  result: Paginated<Pallet>;
+  companies: Company[];
+};
+
+type CompanyNamesInput =
+  | Map<string, string>
+  | Promise<Map<string, string>>
+  | null;
+
 async function getPalletsClient() {
   return getServiceRoleKey() ? createAdminClient() : createClient();
 }
@@ -46,21 +61,26 @@ function addDays(date: string, days: number): string {
 export async function listPallets(
   filters: PalletFilters = {},
 ): Promise<Paginated<Pallet>> {
+  const { result } = await listPalletsWithCompanies(filters);
+  return result;
+}
+
+export async function listPalletsWithCompanies(
+  filters: PalletFilters = {},
+): Promise<PalletsPageData> {
+  const pageSize = filters.pageSize ?? PAGE_SIZE;
   try {
     const supabase = await getPalletsClient();
     const page = Math.max(1, filters.page ?? 1);
-    const pageSize = filters.pageSize ?? PAGE_SIZE;
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
 
     const rawTerm = (filters.q ?? "").trim();
     const safe = rawTerm.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
     const normalized = normalizeArabic(safe);
-    const companyIds = rawTerm
-      ? await findCompanyIdsBySearch(supabase, safe)
-      : [];
+    const companiesPromise = listCompanies(supabase);
 
-    const buildQuery = (applySearch: boolean) => {
+    const buildQuery = (applySearch: boolean, companyIds: string[] = []) => {
       let query = supabase.from("pallets").select("*", { count: "exact" });
 
       if (applySearch && rawTerm) {
@@ -140,11 +160,16 @@ export async function listPallets(
       return query.order("id", { ascending: true });
     };
 
-    const names = await companyNamesById(supabase);
-
     if (rawTerm) {
-      const data = await fetchAllRows((pageFrom, pageTo) =>
-        buildQuery(false).range(pageFrom, pageTo),
+      const [data, companyIds, companies] = await Promise.all([
+        fetchAllRows((pageFrom, pageTo) =>
+          buildQuery(false).range(pageFrom, pageTo),
+        ),
+        findCompanyIdsBySearch(supabase, safe),
+        companiesPromise,
+      ]);
+      const names = new Map(
+        companies.map((company) => [company.id, company.name]),
       );
       const companyIdSet = new Set(companyIds);
       const upperTerm = safe.toUpperCase();
@@ -176,63 +201,132 @@ export async function listPallets(
       const safePage = Math.min(page, pageCount);
       const pageFrom = (safePage - 1) * pageSize;
       return {
-        rows: filtered.slice(pageFrom, pageFrom + pageSize),
-        total,
-        page: safePage,
-        pageSize,
-        pageCount,
+        result: {
+          rows: filtered.slice(pageFrom, pageFrom + pageSize),
+          total,
+          page: safePage,
+          pageSize,
+          pageCount,
+        },
+        companies,
       };
     }
 
-    const { data, error, count } = await buildQuery(true).range(from, to);
+    const [response, companies] = await Promise.all([
+      buildQuery(true).range(from, to),
+      companiesPromise,
+    ]);
+    const { data, error, count } = response;
     if (error) {
       console.warn("listPallets query error:", error);
-      return { rows: [], total: 0, page: 1, pageSize, pageCount: 1 };
+      return {
+        result: { rows: [], total: 0, page: 1, pageSize, pageCount: 1 },
+        companies,
+      };
     }
 
-    const rows: Pallet[] = (data ?? []).map((row) => ({
+    const names = new Map(
+      companies.map((company) => [company.id, company.name]),
+    );
+    const total = count ?? 0;
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    let safePage = page;
+    let dataRows = data ?? [];
+    if (total > 0 && page > pageCount) {
+      safePage = pageCount;
+      const clampedFrom = (safePage - 1) * pageSize;
+      const clamped = await buildQuery(true).range(
+        clampedFrom,
+        clampedFrom + pageSize - 1,
+      );
+      if (!clamped.error) dataRows = clamped.data ?? [];
+    }
+
+    const rows: Pallet[] = dataRows.map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
     }));
 
-    const total = count ?? 0;
-    const pageCount = Math.max(1, Math.ceil(total / pageSize));
-    if (total > 0 && page > pageCount) {
-      return listPallets({ ...filters, page: pageCount, pageSize });
-    }
     return {
-      rows,
-      total,
-      page,
-      pageSize,
-      pageCount,
+      result: { rows, total, page: safePage, pageSize, pageCount },
+      companies,
     };
   } catch (err) {
     console.warn("listPallets error:", err);
-    return { rows: [], total: 0, page: 1, pageSize: filters.pageSize ?? PAGE_SIZE, pageCount: 1 };
+    return {
+      result: {
+        rows: [],
+        total: 0,
+        page: 1,
+        pageSize,
+        pageCount: 1,
+      },
+      companies: [],
+    };
   }
 }
 
-export async function listAllPallets(client?: DbClient): Promise<Pallet[]> {
+function fetchAllPalletRows(supabase: DbClient) {
+  return fetchAllRows((from, to) =>
+    supabase
+      .from("pallets")
+      .select("*")
+      .order("row_code", { ascending: true })
+      .order("position_number", { ascending: true })
+      .order("level_number", { ascending: true })
+      .range(from, to),
+  );
+}
+
+async function loadAllPallets(
+  supabase: DbClient,
+  companyNames?: CompanyNamesInput,
+): Promise<Pallet[]> {
+  const rowsPromise = fetchAllPalletRows(supabase);
+  const namesPromise: Promise<Map<string, string>> =
+    companyNames === null
+      ? Promise.resolve(new Map<string, string>())
+      : Promise.resolve(companyNames ?? companyNamesById(supabase));
+  const [data, names] = await Promise.all([rowsPromise, namesPromise]);
+  return data.map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
+}
+
+export async function listAllPallets(
+  client?: DbClient,
+  companyNames?: CompanyNamesInput,
+): Promise<Pallet[]> {
   try {
     const supabase = client ?? (await getPalletsClient());
-    const data = await fetchAllRows((from, to) =>
-      supabase
-        .from("pallets")
-        .select("*")
-        .order("row_code", { ascending: true })
-        .order("position_number", { ascending: true })
-        .order("level_number", { ascending: true })
-        .range(from, to),
-    );
-
-    const names = await companyNamesById(supabase);
-    return data.map((row) => ({
-      ...row,
-      company_name: row.company_id ? names.get(row.company_id) ?? null : null,
-    }));
+    return await loadAllPallets(supabase, companyNames);
   } catch {
     return [];
+  }
+}
+
+export async function listAllPalletsWithCompanies(): Promise<{
+  pallets: Pallet[];
+  companies: Company[];
+}> {
+  try {
+    const supabase = await getPalletsClient();
+    const rowsPromise = fetchAllPalletRows(supabase);
+    const companiesPromise = listCompanies(supabase);
+    const [data, companies] = await Promise.all([rowsPromise, companiesPromise]);
+    const names = new Map(
+      companies.map((company) => [company.id, company.name]),
+    );
+    return {
+      pallets: data.map((row) => ({
+        ...row,
+        company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+      })),
+      companies,
+    };
+  } catch {
+    return { pallets: [], companies: [] };
   }
 }
 
@@ -249,7 +343,7 @@ export async function getPalletByLocation(
 
     if (error || !data) return null;
 
-    const names = await companyNamesById(supabase);
+    const names = await companyNamesByIds(supabase, [data.company_id]);
     return {
       ...data,
       company_name: data.company_id ? names.get(data.company_id) ?? null : null,
@@ -271,9 +365,12 @@ export async function getExpiringPallets(limit = 8): Promise<Pallet[]> {
       .order("expiry_date", { ascending: true })
       .limit(limit);
 
-    if (error) return [];
-    const names = await companyNamesById(supabase);
-    return (data ?? []).map((row) => ({
+    if (error || !data || data.length === 0) return [];
+    const names = await companyNamesByIds(
+      supabase,
+      data.map((row) => row.company_id),
+    );
+    return data.map((row) => ({
       ...row,
       company_name: row.company_id ? names.get(row.company_id) ?? null : null,
     }));

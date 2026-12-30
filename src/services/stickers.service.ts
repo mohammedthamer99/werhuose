@@ -84,6 +84,7 @@ export async function listStickerMaterialSuggestions(): Promise<string[]> {
 
 export async function listStickerProductionRecords(
   filters: StickerRecordFilters = {},
+  knownEmployees?: Pick<StickerEmployee, "id" | "full_name">[],
 ): Promise<StickerProductionRecord[]> {
   try {
     const supabase = await getStickersClient();
@@ -113,14 +114,16 @@ export async function listStickerProductionRecords(
 
     const [records, employees] = await Promise.all([
       fetchAllRows((from, to) => baseQuery().range(from, to), limit),
-      fetchAllRows((from, to) =>
-        supabase
-          .from("sticker_employees")
-          .select("id, full_name")
-          .order("full_name", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
-      ),
+      knownEmployees
+        ? Promise.resolve(knownEmployees)
+        : fetchAllRows((from, to) =>
+            supabase
+              .from("sticker_employees")
+              .select("id, full_name")
+              .order("full_name", { ascending: true })
+              .order("id", { ascending: true })
+              .range(from, to),
+          ),
     ]);
 
     const employeeMap = new Map(

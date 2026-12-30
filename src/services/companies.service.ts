@@ -273,3 +273,36 @@ export async function companyNamesById(
   const companies = await listCompanies(client);
   return new Map(companies.map((company) => [company.id, company.name]));
 }
+
+export async function companyNamesByIds(
+  client: DbClient,
+  ids: Iterable<string | null | undefined>,
+): Promise<Map<string, string>> {
+  const unique = Array.from(
+    new Set(Array.from(ids).filter((id): id is string => Boolean(id))),
+  );
+  if (unique.length === 0) return new Map();
+
+  try {
+    const chunkSize = 100;
+    const chunks: string[][] = [];
+    for (let index = 0; index < unique.length; index += chunkSize) {
+      chunks.push(unique.slice(index, index + chunkSize));
+    }
+    const responses = await Promise.all(
+      chunks.map((chunk) =>
+        client.from("companies").select("id, name").in("id", chunk),
+      ),
+    );
+    const names = new Map<string, string>();
+    for (const response of responses) {
+      if (response.error) continue;
+      for (const row of response.data ?? []) {
+        names.set(row.id, row.name);
+      }
+    }
+    return names;
+  } catch {
+    return new Map();
+  }
+}
