@@ -1,5 +1,6 @@
+import { hashClientIpForRateLimit } from "./client-ip.ts";
 import { SESSION_TTL_SECONDS } from "./constants.ts";
-import { getAdminPinHash } from "./config.ts";
+import { getAdminPinHash, getAuthIpHashSecret } from "./config.ts";
 import { normalizePinInput, verifyAdminPin } from "./pin.ts";
 import {
   generateSessionToken,
@@ -26,6 +27,8 @@ export type AuthenticatePinOptions = {
   verifyPin?: (pin: string, hash: string) => Promise<boolean>;
   now?: () => Date;
   generateToken?: () => string;
+  clientIp?: string | null;
+  ipHashSecret?: string | null;
 };
 
 export function formatRateLimitMessage(seconds: number): string {
@@ -54,11 +57,22 @@ export async function authenticateAdminPin(
     };
   }
 
+  const clientIp = options.clientIp ?? null;
+  const ipHashSecret =
+    "ipHashSecret" in options ? options.ipHashSecret ?? null : getAuthIpHashSecret();
+  const rateLimitScope = hashClientIpForRateLimit(clientIp, ipHashSecret);
+  if (!rateLimitScope) {
+    return {
+      ok: false,
+      error: "تعذر التحقق من عنوان الطلب حالياً. حاول مرة أخرى.",
+    };
+  }
+
   const store = options.store ?? supabaseAuthStore;
   const verifyPin = options.verifyPin ?? verifyAdminPin;
 
   try {
-    const claim = await store.claimAttempt();
+    const claim = await store.claimAttempt(rateLimitScope);
     if (!claim.allowed) {
       return {
         ok: false,
@@ -69,7 +83,7 @@ export async function authenticateAdminPin(
 
     const valid = await verifyPin(pin, hash);
     if (!valid) {
-      const failure = await store.recordFailure();
+      const failure = await store.recordFailure(rateLimitScope);
       if (failure.retryAfterSeconds > 0) {
         return {
           ok: false,
@@ -80,7 +94,7 @@ export async function authenticateAdminPin(
       return { ok: false, error: "الرمز غير صحيح" };
     }
 
-    await store.clearFailures();
+    await store.clearFailures(rateLimitScope);
 
     const now = (options.now ?? (() => new Date()))();
     const fingerprint = pinFingerprint(hash);

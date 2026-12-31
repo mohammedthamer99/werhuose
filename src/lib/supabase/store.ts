@@ -1,5 +1,4 @@
 import { createRawAdminClient } from "./admin-raw.ts";
-import { PIN_RATE_LIMIT_SCOPE } from "../auth/constants.ts";
 import type { StoredAdminSession } from "../auth/session-core.ts";
 
 export type RateLimitClaim = {
@@ -24,9 +23,9 @@ export type AdminAuthStore = {
   deleteSession(tokenHash: string): Promise<void>;
   deleteExpiredSessions(nowIso: string): Promise<void>;
   deleteStalePinSessions(pinFingerprint: string): Promise<void>;
-  claimAttempt(): Promise<RateLimitClaim>;
-  recordFailure(): Promise<RateLimitFailure>;
-  clearFailures(): Promise<void>;
+  claimAttempt(scope: string): Promise<RateLimitClaim>;
+  recordFailure(scope: string): Promise<RateLimitFailure>;
+  clearFailures(scope: string): Promise<void>;
 };
 
 function firstRow<T>(data: T[] | T | null): T | null {
@@ -83,10 +82,10 @@ export const supabaseAuthStore: AdminAuthStore = {
     if (error) throw error;
   },
 
-  async claimAttempt() {
+  async claimAttempt(scope) {
     const admin = createRawAdminClient();
     const { data, error } = await admin.rpc("auth_claim_pin_attempt", {
-      p_scope: PIN_RATE_LIMIT_SCOPE,
+      p_scope: scope,
     });
     if (error) throw error;
     const row = firstRow(data);
@@ -98,10 +97,10 @@ export const supabaseAuthStore: AdminAuthStore = {
     };
   },
 
-  async recordFailure() {
+  async recordFailure(scope) {
     const admin = createRawAdminClient();
     const { data, error } = await admin.rpc("auth_record_pin_failure", {
-      p_scope: PIN_RATE_LIMIT_SCOPE,
+      p_scope: scope,
     });
     if (error) throw error;
     const row = firstRow(data);
@@ -113,10 +112,10 @@ export const supabaseAuthStore: AdminAuthStore = {
     };
   },
 
-  async clearFailures() {
+  async clearFailures(scope) {
     const admin = createRawAdminClient();
     const { error } = await admin.rpc("auth_clear_pin_failures", {
-      p_scope: PIN_RATE_LIMIT_SCOPE,
+      p_scope: scope,
     });
     if (error) throw error;
   },

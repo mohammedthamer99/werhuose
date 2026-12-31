@@ -98,6 +98,10 @@ export default async function LoginPage() {
               <span className="mx-1 font-mono" dir="ltr">
                 ADMIN_PIN_HASH
               </span>
+              و
+              <span className="mx-1 font-mono" dir="ltr">
+                AUTH_IP_HASH_SECRET
+              </span>
               وبيانات اتصال Supabase على الخادم، ثم أعد تشغيل الخدمة.
             </div>
           ) : null}

@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { destroyCurrentSession } from "@/lib/auth";
+import { getTrustedClientIp } from "@/lib/auth/client-ip";
 import { setSessionCookie } from "@/lib/auth/cookie";
 import { isTrustedRequestOrigin } from "@/lib/auth/http";
 import { authenticateAdminPin } from "@/lib/auth/login";
@@ -11,23 +12,31 @@ export type LoginState = {
   error?: string;
 };
 
-async function isTrustedActionRequest(): Promise<boolean> {
+async function getActionRequestHeaders(): Promise<Headers | null> {
   try {
-    return isTrustedRequestOrigin(await headers());
+    return await headers();
   } catch {
-    return false;
+    return null;
   }
+}
+
+async function isTrustedActionRequest(): Promise<boolean> {
+  const requestHeaders = await getActionRequestHeaders();
+  return requestHeaders ? isTrustedRequestOrigin(requestHeaders) : false;
 }
 
 export async function loginAction(
   _previous: LoginState,
   formData: FormData,
 ): Promise<LoginState> {
-  if (!(await isTrustedActionRequest())) {
+  const requestHeaders = await getActionRequestHeaders();
+  if (!requestHeaders || !isTrustedRequestOrigin(requestHeaders)) {
     return { error: "تعذر التحقق من مصدر الطلب. أعد تحميل الصفحة وحاول مجدداً." };
   }
 
-  const result = await authenticateAdminPin(formData.get("pin"));
+  const result = await authenticateAdminPin(formData.get("pin"), {
+    clientIp: getTrustedClientIp(requestHeaders),
+  });
   if (!result.ok) {
     return { error: result.error };
   }

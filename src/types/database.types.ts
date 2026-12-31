@@ -148,6 +148,7 @@ export type AuthRateLimitRow = {
   failures: number;
   locked_until: string | null;
   last_failure_at: string | null;
+  window_started_at: string | null;
   updated_at: string;
 };
 
@@ -181,12 +182,14 @@ export type Database = {
           failures?: number;
           locked_until?: string | null;
           last_failure_at?: string | null;
+          window_started_at?: string | null;
           updated_at?: string;
         },
         {
           failures?: number;
           locked_until?: string | null;
           last_failure_at?: string | null;
+          window_started_at?: string | null;
           updated_at?: string;
         }
       >;

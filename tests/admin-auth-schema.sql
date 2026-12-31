@@ -21,6 +21,20 @@ begin
 end $$;
 
 create table public.companies (id uuid primary key);
+
+create or replace function public.get_my_permissions()
+returns text[]
+language sql
+stable
+as $$ select array[]::text[] $$;
+
+create or replace function public.ensure_admin_user(p_email text)
+returns uuid
+language sql
+security definer
+set search_path = public, pg_temp
+as $$ select '00000000-0000-0000-0000-000000000000'::uuid $$;
+
 create table public.pallets (id uuid primary key);
 insert into public.companies (id) values ('11111111-1111-1111-1111-111111111111');
 
@@ -36,6 +50,8 @@ grant execute on function public.legacy_admin_rpc() to public, anon;
 
 \ir ../supabase/migrations/20261231000200_single_admin_auth.sql
 \ir ../supabase/migrations/20261231000200_single_admin_auth.sql
+\ir ../supabase/migrations/20261231000400_ip_scoped_pin_rate_limit.sql
+\ir ../supabase/migrations/20261231000400_ip_scoped_pin_rate_limit.sql
 
 do $$
 begin

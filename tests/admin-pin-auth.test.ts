@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { hash } from "@node-rs/argon2";
-import { authenticateAdminPin } from "../src/lib/auth/login.ts";
+import { authenticateAdminPin, formatRateLimitMessage } from "../src/lib/auth/login.ts";
 import { isTrustedRequestOrigin } from "../src/lib/auth/http.ts";
+import {
+  getTrustedClientIp,
+  hashClientIpForRateLimit,
+  VERCEL_CLIENT_IP_HEADER,
+} from "../src/lib/auth/client-ip.ts";
 import { normalizePinInput, verifyAdminPin } from "../src/lib/auth/pin.ts";
 import { shouldProtectPath } from "../src/lib/auth/proxy-policy.ts";
 import { assertSessionUser } from "../src/lib/auth/guard-core.ts";
@@ -23,6 +28,9 @@ import type { SessionUser } from "../src/types/domain.ts";
 const FAKE_PIN_HASH = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$ZmFrZWhhc2g";
 const TOKEN = "a".repeat(43);
 
+const TRUSTED_IP = "203.0.113.10";
+const TRUSTED_IP_HASH_SECRET = "test-ip-hash-secret-1234567890abcd";
+
 function createFakeStore(overrides: Partial<AdminAuthStore> = {}): AdminAuthStore {
   return {
     async createSession() {},
@@ -40,6 +48,15 @@ function createFakeStore(overrides: Partial<AdminAuthStore> = {}): AdminAuthStor
     },
     async clearFailures() {},
     ...overrides,
+  };
+}
+
+function authOptions(options: Parameters<typeof authenticateAdminPin>[1] = {}) {
+  return {
+    hash: FAKE_PIN_HASH,
+    clientIp: TRUSTED_IP,
+    ipHashSecret: TRUSTED_IP_HASH_SECRET,
+    ...options,
   };
 }
 
@@ -73,11 +90,10 @@ test("PIN input must be exactly six digits and malformed input does not touch ra
     },
   });
 
-  const result = await authenticateAdminPin("12345", {
+  const result = await authenticateAdminPin("12345", authOptions({
     store,
-    hash: FAKE_PIN_HASH,
     verifyPin: async () => true,
-  });
+  }));
 
   assert.equal(result.ok, false);
   assert.equal(claimed, false);
@@ -88,12 +104,16 @@ test("successful PIN login clears failures and stores only the hashed session to
   const created: { tokenHash: string; pinFingerprint: string; expiresAt: string }[] = [];
   const now = new Date("2026-01-01T00:00:00.000Z");
 
+  const claimedScopes: string[] = [];
+  const clearedScopes: string[] = [];
   const store = createFakeStore({
-    async claimAttempt() {
+    async claimAttempt(scope) {
+      claimedScopes.push(scope);
       events.push("claim");
       return { allowed: true, retryAfterSeconds: 0, failures: 4 };
     },
-    async clearFailures() {
+    async clearFailures(scope) {
+      clearedScopes.push(scope);
       events.push("clear");
     },
     async deleteExpiredSessions(nowIso) {
@@ -108,13 +128,12 @@ test("successful PIN login clears failures and stores only the hashed session to
     },
   });
 
-  const result = await authenticateAdminPin("123456", {
+  const result = await authenticateAdminPin("123456", authOptions({
     store,
-    hash: FAKE_PIN_HASH,
     verifyPin: async (pin, pinHash) => pin === "123456" && pinHash === FAKE_PIN_HASH,
     now: () => now,
     generateToken: () => TOKEN,
-  });
+  }));
 
   assert.equal(result.ok, true);
   if (!result.ok) return;
@@ -127,6 +146,10 @@ test("successful PIN login clears failures and stores only the hashed session to
     `stale:${pinFingerprint(FAKE_PIN_HASH)}`,
     "create",
   ]);
+  const expectedScope = hashClientIpForRateLimit(TRUSTED_IP, TRUSTED_IP_HASH_SECRET);
+  assert.equal(typeof expectedScope, "string");
+  assert.deepEqual(claimedScopes, [expectedScope]);
+  assert.deepEqual(clearedScopes, [expectedScope]);
   assert.equal(created.length, 1);
   assert.equal(created[0].tokenHash, hashSessionToken(TOKEN));
   assert.notEqual(created[0].tokenHash, TOKEN);
@@ -143,9 +166,11 @@ test("wrong PIN records a failure and surfaces the temporary lock delay", async 
     lockedUntil: "2026-01-01T00:00:30.000Z",
   };
 
+  const recordedScopes: string[] = [];
   const store = createFakeStore({
-    async recordFailure() {
+    async recordFailure(scope) {
       recorded += 1;
+      recordedScopes.push(scope);
       return failure;
     },
     async clearFailures() {
@@ -153,11 +178,10 @@ test("wrong PIN records a failure and surfaces the temporary lock delay", async 
     },
   });
 
-  const result = await authenticateAdminPin("000000", {
+  const result = await authenticateAdminPin("000000", authOptions({
     store,
-    hash: FAKE_PIN_HASH,
     verifyPin: async () => false,
-  });
+  }));
 
   assert.equal(result.ok, false);
   if (result.ok) return;
@@ -165,6 +189,7 @@ test("wrong PIN records a failure and surfaces the temporary lock delay", async 
   assert.equal(cleared, 0);
   assert.equal(result.retryAfterSeconds, 30);
   assert.match(result.error, /30/);
+  assert.deepEqual(recordedScopes, [hashClientIpForRateLimit(TRUSTED_IP, TRUSTED_IP_HASH_SECRET)]);
 });
 
 test("an active shared rate-limit lock blocks PIN verification before Argon2 runs", async () => {
@@ -175,14 +200,13 @@ test("an active shared rate-limit lock blocks PIN verification before Argon2 run
     },
   });
 
-  const result = await authenticateAdminPin("123456", {
+  const result = await authenticateAdminPin("123456", authOptions({
     store,
-    hash: FAKE_PIN_HASH,
     verifyPin: async () => {
       verified = true;
       return true;
     },
-  });
+  }));
 
   assert.equal(result.ok, false);
   if (result.ok) return;
@@ -362,4 +386,117 @@ test("session cookie is HttpOnly, Secure in production, SameSite protects it, an
     );
     assert.match(source, /createAdminClient/, `${file} must use the guarded admin client`);
   }
+});
+
+test("login fails closed when trusted client IP or hash secret is missing", async () => {
+  let claimed = false;
+  const store = createFakeStore({
+    async claimAttempt() {
+      claimed = true;
+      return { allowed: true, retryAfterSeconds: 0, failures: 0 };
+    },
+  });
+
+  const missingIp = await authenticateAdminPin("123456", {
+    store,
+    hash: FAKE_PIN_HASH,
+    verifyPin: async () => true,
+    clientIp: null,
+    ipHashSecret: TRUSTED_IP_HASH_SECRET,
+  });
+  const missingSecret = await authenticateAdminPin("123456", {
+    store,
+    hash: FAKE_PIN_HASH,
+    verifyPin: async () => true,
+    clientIp: TRUSTED_IP,
+    ipHashSecret: null,
+  });
+
+  assert.equal(missingIp.ok, false);
+  assert.equal(missingSecret.ok, false);
+  if (!missingIp.ok) assert.match(missingIp.error, /عنوان الطلب/);
+  if (!missingSecret.ok) assert.match(missingSecret.error, /عنوان الطلب/);
+  assert.equal(claimed, false);
+});
+
+test("only the Vercel-set client IP header is trusted on production", () => {
+  const spoofed = new Headers({
+    "x-forwarded-for": "198.51.100.66",
+    "x-real-ip": "198.51.100.67",
+    "cf-connecting-ip": "198.51.100.68",
+    "x-vercel-forwarded-for": "203.0.113.10, 10.0.0.1",
+  });
+  assert.equal(getTrustedClientIp(spoofed, { VERCEL: "1", NODE_ENV: "production" }), "203.0.113.10");
+
+  const missingVercelIp = new Headers({ "x-forwarded-for": "198.51.100.66" });
+  assert.equal(getTrustedClientIp(missingVercelIp, { VERCEL: "1", NODE_ENV: "production" }), null);
+
+  const invalidVercelIp = new Headers({ "x-vercel-forwarded-for": "not-an-ip" });
+  assert.equal(getTrustedClientIp(invalidVercelIp, { VERCEL: "1", NODE_ENV: "production" }), null);
+
+  const local = new Headers({ "x-forwarded-for": "198.51.100.66" });
+  assert.equal(getTrustedClientIp(local, { NODE_ENV: "development" }), "127.0.0.1");
+  assert.equal(getTrustedClientIp(local, { NODE_ENV: "production" }), null);
+});
+
+test("rate-limit scope hashes the trusted IP and never stores the raw address", () => {
+  const secret = TRUSTED_IP_HASH_SECRET;
+  const scopeA = hashClientIpForRateLimit("203.0.113.10", secret);
+  const scopeB = hashClientIpForRateLimit("203.0.113.11", secret);
+  const scopeA2 = hashClientIpForRateLimit("203.0.113.10", secret);
+
+  assert.equal(scopeA, scopeA2);
+  assert.notEqual(scopeA, scopeB);
+  assert.match(scopeA ?? "", /^admin_pin:ip:[0-9a-f]{64}$/);
+  assert.doesNotMatch(scopeA ?? "", /203\.0\.113\.10/);
+  assert.equal(hashClientIpForRateLimit("203.0.113.10", "short-secret"), null);
+  assert.equal(hashClientIpForRateLimit("bad-ip", secret), null);
+});
+
+test("concurrent login attempts from the same IP cannot bypass the per-IP budget", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const store = createFakeStore({
+    async claimAttempt() {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      active -= 1;
+      return { allowed: true, retryAfterSeconds: 0, failures: 1 };
+    },
+  });
+
+  const results = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      authenticateAdminPin("000000", authOptions({
+        store,
+        verifyPin: async () => false,
+      })),
+    ),
+  );
+
+  assert.equal(maxActive, 6);
+  assert.equal(results.length, 6);
+  assert.equal(results.every((result) => !result.ok), true);
+});
+
+test("server and guard code do not accept roles from client-controlled input", () => {
+  const sensitiveFiles = [
+    "src/lib/auth.ts",
+    "src/lib/auth/login.ts",
+    "src/lib/auth/guard-core.ts",
+    "src/lib/supabase/admin.ts",
+    "src/lib/supabase/admin-raw.ts",
+    "src/lib/supabase/store.ts",
+    "src/app/actions/auth.ts",
+  ];
+
+  for (const file of sensitiveFiles) {
+    const source = readFileSync(file, "utf8");
+    assert.doesNotMatch(source, /formData\.get\(["']role["']\)|searchParams.*role|body\.role|x-user-role|x-admin-role/i, `${file} must not read a client-controlled role`);
+  }
+
+  const guard = readFileSync("src/lib/auth/guard-core.ts", "utf8");
+  assert.match(guard, /assertSessionUser/);
+  assert.match(guard, /SESSION_REQUIRED_MESSAGE/);
 });

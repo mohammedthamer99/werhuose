@@ -17,7 +17,8 @@ export function SetupNotice() {
           <pre className="mt-1.5 overflow-x-auto rounded-lg bg-card p-2 font-mono text-[11px] leading-5" dir="ltr">
 {`NEXT_PUBLIC_SUPABASE_URL=...
 SUPABASE_SERVICE_ROLE_KEY=...
-ADMIN_PIN_HASH=...`}
+ADMIN_PIN_HASH=...
+AUTH_IP_HASH_SECRET=...`}
           </pre>
         </li>
         <li className="inline-flex items-center gap-1">
