@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["googleapis"],
+  serverExternalPackages: ["googleapis", "@node-rs/argon2"],
   experimental: {
     serverActions: {
       bodySizeLimit: "15mb",

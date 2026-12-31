@@ -16,8 +16,7 @@ import {
 } from "@/lib/search-params";
 import { formatNumber } from "@/lib/utils";
 import type { ExpiryFilter, PalletSort } from "@/services/pallets.service";
-import { listPallets } from "@/services/pallets.service";
-import { listCompanies } from "@/services/companies.service";
+import { listPalletsWithCompanies } from "@/services/pallets.service";
 import type { PalletStatus } from "@/types/database.types";
 
 export const metadata: Metadata = { title: "المخزون" };
@@ -55,17 +54,14 @@ export default async function InventoryPage({
   const sort = pick(firstParam(params, "sort"), SORTS, "location_asc");
   const page = pageParam(params);
 
-  const [result, companies] = await Promise.all([
-    listPallets({
-      q,
-      status,
-      companyId: company,
-      expiry,
-      sort,
-      page,
-    }),
-    listCompanies(),
-  ]);
+  const { result, companies } = await listPalletsWithCompanies({
+    q,
+    status,
+    companyId: company,
+    expiry,
+    sort,
+    page,
+  });
 
   return (
     <div>

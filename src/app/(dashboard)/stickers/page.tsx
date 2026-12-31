@@ -126,29 +126,43 @@ export default async function StickersPage({
     ? (firstParam(params, "batch") ?? "").trim()
     : "";
 
-  const [employeesAll, materialSuggestions] = await Promise.all([
-    listStickerEmployees(true),
-    listStickerMaterialSuggestions(),
-  ]);
+  const employeesPromise = listStickerEmployees(true);
+  const materialSuggestionsPromise = listStickerMaterialSuggestions();
+  const dayRecordsPromise = employeesPromise.then((employees) =>
+    listStickerProductionRecords({ date, limit: 1000 }, employees),
+  );
+  const historyRecordsPromise = employeesPromise.then((employees) => {
+    if (!canHistory) return [];
+    const historyEmployeeId =
+      rawEmployee !== "all" &&
+      employees.some((employee) => employee.id === rawEmployee)
+        ? rawEmployee
+        : undefined;
+    return listStickerProductionRecords(
+      {
+        dateFrom: from || undefined,
+        dateTo: to || undefined,
+        employeeId: historyEmployeeId,
+        material: materialFilter || undefined,
+        batch: batchFilter || undefined,
+        limit: 200,
+      },
+      employees,
+    );
+  });
+  const [employeesAll, materialSuggestions, dayRecords, historyRecords] =
+    await Promise.all([
+      employeesPromise,
+      materialSuggestionsPromise,
+      dayRecordsPromise,
+      historyRecordsPromise,
+    ]);
   const activeEmployees = employeesAll.filter((employee) => employee.is_active);
   const employeeId =
-    rawEmployee !== "all" && employeesAll.some((employee) => employee.id === rawEmployee)
+    rawEmployee !== "all" &&
+    employeesAll.some((employee) => employee.id === rawEmployee)
       ? rawEmployee
       : undefined;
-
-  const [dayRecords, historyRecords] = await Promise.all([
-    listStickerProductionRecords({ date, limit: 1000 }),
-    canHistory
-      ? listStickerProductionRecords({
-          dateFrom: from || undefined,
-          dateTo: to || undefined,
-          employeeId,
-          material: materialFilter || undefined,
-          batch: batchFilter || undefined,
-          limit: 200,
-        })
-      : Promise.resolve([]),
-  ]);
 
   const summary = summarizeProductionRecords(dayRecords);
   const hasHistoryFilters = Boolean(from || to || employeeId || materialFilter || batchFilter);

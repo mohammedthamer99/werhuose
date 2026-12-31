@@ -4,10 +4,7 @@ import { Box, Pencil, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { deletePieceAction } from "@/app/actions/pieces";
-import {
-  PieceFormDialog,
-  type PalletWarningSource,
-} from "@/components/pieces/piece-form-dialog";
+import { PieceFormDialog } from "@/components/pieces/piece-form-dialog";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -19,14 +16,12 @@ import type { Company, Piece } from "@/types/domain";
 export function PiecesManager({
   rows,
   companies,
-  palletIndex,
   canCreate = false,
   canEdit = false,
   canDelete = false,
 }: {
   rows: Piece[];
   companies: Company[];
-  palletIndex: PalletWarningSource[];
   canCreate?: boolean;
   canEdit?: boolean;
   canDelete?: boolean;
@@ -208,9 +203,8 @@ export function PiecesManager({
         onClose={() => setFormOpen(false)}
         companies={companies}
         initial={editing}
-        palletIndex={palletIndex}
-          onSaved={() => router.refresh()}
-        />
+        onSaved={() => router.refresh()}
+      />
       ) : null}
 
       <ConfirmDialog

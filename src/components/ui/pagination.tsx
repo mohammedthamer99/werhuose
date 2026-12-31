@@ -21,20 +21,21 @@ export function Pagination({
   const searchParams = useSearchParams();
 
   const pages = useMemo(() => {
+    if (pageCount < 1) return [];
+    const visible = new Set<number>([1, pageCount]);
+    const start = Math.max(1, Math.min(pageCount, page - 1));
+    const end = Math.max(1, Math.min(pageCount, page + 1));
+    for (let index = start; index <= end; index += 1) {
+      visible.add(index);
+    }
+    const sorted = Array.from(visible).sort((a, b) => a - b);
     const result: (number | "ellipsis")[] = [];
-    const push = (value: number | "ellipsis") => {
-      if (result[result.length - 1] !== value) result.push(value);
-    };
-    for (let index = 1; index <= pageCount; index += 1) {
-      if (
-        index === 1 ||
-        index === pageCount ||
-        Math.abs(index - page) <= 1
-      ) {
-        push(index);
-      } else {
-        push("ellipsis");
+    for (let index = 0; index < sorted.length; index += 1) {
+      const value = sorted[index]!;
+      if (index > 0 && value - sorted[index - 1]! > 1) {
+        result.push("ellipsis");
       }
+      result.push(value);
     }
     return result;
   }, [page, pageCount]);

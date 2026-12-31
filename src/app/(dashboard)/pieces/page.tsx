@@ -12,9 +12,7 @@ import {
   pageParam,
   type RawSearchParams,
 } from "@/lib/search-params";
-import { listCompanies } from "@/services/companies.service";
-import { listAllPallets } from "@/services/pallets.service";
-import { listPieces } from "@/services/pieces.service";
+import { listPiecesWithCompanies } from "@/services/pieces.service";
 
 export const metadata: Metadata = { title: "القطع" };
 
@@ -32,20 +30,11 @@ export default async function PiecesPage({
   const company = firstParam(params, "company") ?? "all";
   const page = pageParam(params);
 
-  const [result, companies, pallets] = await Promise.all([
-    listPieces({ q, companyId: company, page }),
-    listCompanies(),
-    listAllPallets(),
-  ]);
-
-  const palletIndex = pallets.map((pallet) => ({
-    location_code: pallet.location_code,
-    item_name: pallet.item_name,
-    batch_code: pallet.batch_code,
-    company_name: pallet.company_name,
-    quantity: pallet.quantity,
-    status: pallet.status,
-  }));
+  const { result, companies } = await listPiecesWithCompanies({
+    q,
+    companyId: company,
+    page,
+  });
 
   return (
     <div>
@@ -63,7 +52,6 @@ export default async function PiecesPage({
           <PiecesManager
             rows={result.rows}
             companies={companies}
-            palletIndex={palletIndex}
             canCreate={canCreate}
             canEdit={canEdit}
             canDelete={canDelete}

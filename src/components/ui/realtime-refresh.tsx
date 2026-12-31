@@ -1,61 +1,56 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { createBrowserSupabase } from "@/lib/supabase/client";
+import { tablesForPath } from "@/lib/realtime-tables";
+
+const POLL_INTERVAL_MS = 15_000;
 
 export function RealtimeRefresh() {
   const router = useRouter();
+  const pathname = usePathname();
+  const enabled = tablesForPath(pathname).length > 0;
 
   useEffect(() => {
-    let timeout: number | undefined;
-    let channel: ReturnType<ReturnType<typeof createBrowserSupabase>["channel"]> | null =
-      null;
+    if (!enabled) return;
 
-    try {
-      const supabase = createBrowserSupabase();
-      channel = supabase
-        .channel("warehouse-live")
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "pallets" },
-          () => {
-            window.clearTimeout(timeout);
-            timeout = window.setTimeout(() => router.refresh(), 700);
-          },
-        )
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "pieces" },
-          () => {
-            window.clearTimeout(timeout);
-            timeout = window.setTimeout(() => router.refresh(), 700);
-          },
-        )
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "companies" },
-          () => {
-            window.clearTimeout(timeout);
-            timeout = window.setTimeout(() => router.refresh(), 700);
-          },
-        )
-        .subscribe();
-    } catch {
-      // Realtime is optional; the app still works with regular navigation.
-    }
+    let timeout: number | undefined;
+    let disposed = false;
+
+    const runRefresh = () => {
+      if (disposed) return;
+      if (document.visibilityState !== "visible") return;
+      router.refresh();
+    };
+
+    const scheduleRefresh = () => {
+      if (disposed) return;
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(runRefresh, 500);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== "visible") return;
+      scheduleRefresh();
+    };
+
+    const handleFocus = () => {
+      scheduleRefresh();
+    };
+
+    const interval = window.setInterval(scheduleRefresh, POLL_INTERVAL_MS);
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocus);
 
     return () => {
+      disposed = true;
       window.clearTimeout(timeout);
-      if (channel) {
-        try {
-          channel.unsubscribe();
-        } catch {
-          // ignore
-        }
-      }
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleFocus);
     };
-  }, [router]);
+  }, [router, enabled]);
 
   return null;
 }

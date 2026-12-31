@@ -136,6 +136,22 @@ export type ActivityLogRow = {
   created_at: string;
 }
 
+export type AdminSessionRow = {
+  token_hash: string;
+  pin_fingerprint: string;
+  created_at: string;
+  expires_at: string;
+};
+
+export type AuthRateLimitRow = {
+  scope: string;
+  failures: number;
+  locked_until: string | null;
+  last_failure_at: string | null;
+  window_started_at: string | null;
+  updated_at: string;
+};
+
 type TableDefinition<Row, Insert, Update> = {
   Row: Row;
   Insert: Insert;
@@ -146,6 +162,37 @@ type TableDefinition<Row, Insert, Update> = {
 export type Database = {
   public: {
     Tables: {
+      admin_sessions: TableDefinition<
+        AdminSessionRow,
+        {
+          token_hash: string;
+          pin_fingerprint: string;
+          expires_at: string;
+          created_at?: string;
+        },
+        {
+          pin_fingerprint?: string;
+          expires_at?: string;
+        }
+      >;
+      auth_rate_limit: TableDefinition<
+        AuthRateLimitRow,
+        {
+          scope: string;
+          failures?: number;
+          locked_until?: string | null;
+          last_failure_at?: string | null;
+          window_started_at?: string | null;
+          updated_at?: string;
+        },
+        {
+          failures?: number;
+          locked_until?: string | null;
+          last_failure_at?: string | null;
+          window_started_at?: string | null;
+          updated_at?: string;
+        }
+      >;
       profiles: TableDefinition<
         ProfileRow,
         {
@@ -327,6 +374,26 @@ export type Database = {
       };
     };
     Functions: {
+      auth_claim_pin_attempt: {
+        Args: { p_scope: string };
+        Returns: {
+          allowed: boolean;
+          retry_after_seconds: number;
+          failures: number;
+        }[];
+      };
+      auth_record_pin_failure: {
+        Args: { p_scope: string };
+        Returns: {
+          failures: number;
+          retry_after_seconds: number;
+          locked_until: string | null;
+        }[];
+      };
+      auth_clear_pin_failures: {
+        Args: { p_scope: string };
+        Returns: null;
+      };
       withdraw_quantity: {
         Args: { p_location: string; p_quantity: number };
         Returns: { remaining: number; cleared: boolean };
@@ -365,6 +432,33 @@ export type Database = {
           pieces_count: number;
           total_quantity: number;
         }[];
+      };
+      get_companies_usage: {
+        Args: Record<string, never>;
+        Returns: {
+          rows: {
+            id: string;
+            name: string;
+            created_at: string;
+            updated_at: string;
+            pallets_count: number;
+            pieces_count: number;
+            materials_count: number;
+            pallets_quantity: number;
+            pieces_quantity: number;
+            total_quantity: number;
+          }[];
+          totals: {
+            companies: number;
+            pallets: number;
+            pieces: number;
+            pallets_quantity: number;
+            pieces_quantity: number;
+            total_quantity: number;
+            unassigned_pallets: number;
+            unassigned_pieces: number;
+          };
+        };
       };
       is_admin: {
         Args: Record<string, never>;

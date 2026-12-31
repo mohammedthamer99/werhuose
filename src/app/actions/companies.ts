@@ -4,8 +4,6 @@ import { getActionUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { revalidateCompanies } from "@/lib/revalidate";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServiceRoleKey } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
 import { formatDbError } from "@/lib/utils";
 import {
   companySchema,
@@ -14,7 +12,7 @@ import {
 import type { ActionResult } from "@/types/domain";
 
 async function getCompaniesClient() {
-  return getServiceRoleKey() ? createAdminClient() : createClient();
+  return createAdminClient();
 }
 
 export async function createCompanyAction(

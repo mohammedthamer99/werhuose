@@ -1,32 +1,25 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServiceRoleKey } from "@/lib/supabase/env";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
-import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import type { Company } from "@/types/domain";
 
 type DbClient = SupabaseClient<Database>;
 
 async function getCompaniesClient() {
-  return getServiceRoleKey() ? createAdminClient() : createClient();
+  return createAdminClient();
 }
 
 export async function listCompanies(adminClient?: DbClient): Promise<Company[]> {
-  try {
-    const supabase = adminClient ?? (await getCompaniesClient());
-    const companies = await fetchAllRows((from, to) =>
-      supabase
-        .from("companies")
-        .select("id, name, created_at, updated_at")
-        .order("name", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
-    );
-    return companies;
-  } catch {
-    return [];
-  }
+  const supabase = adminClient ?? (await getCompaniesClient());
+  return fetchAllRows((from, to) =>
+    supabase
+      .from("companies")
+      .select("id, name, created_at, updated_at")
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 }
 
 export type CompanyUsage = Company & {
@@ -54,123 +47,65 @@ export type CompaniesOverview = {
   totals: CompaniesTotals;
 };
 
-const EMPTY_TOTALS: CompaniesTotals = {
-  companies: 0,
-  pallets: 0,
-  pieces: 0,
-  pallets_quantity: 0,
-  pieces_quantity: 0,
-  total_quantity: 0,
-  unassigned_pallets: 0,
-  unassigned_pieces: 0,
-};
+function toNumber(value: unknown): number {
+  const numberValue = Number(value ?? 0);
+  return Number.isFinite(numberValue) ? numberValue : 0;
+}
 
 async function loadCompaniesUsage(supabase: DbClient): Promise<CompaniesOverview> {
-  const [companiesRows, palletsRows, piecesRows] = await Promise.all([
-    fetchAllRows((from, to) =>
-      supabase
-        .from("companies")
-        .select("id, name, created_at, updated_at")
-        .order("name", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from("pallets")
-        .select("company_id, quantity")
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from("pieces")
-        .select("company_id, quantity")
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
-  ]);
-
-  const usage = new Map<
-    string,
-    {
-      pallets: number;
-      pieces: number;
-      palletsQuantity: number;
-      piecesQuantity: number;
-    }
-  >();
-
-  let unassignedPallets = 0;
-  let unassignedPieces = 0;
-  let totalPalletsQuantity = 0;
-  let totalPiecesQuantity = 0;
-
-  for (const row of palletsRows) {
-    const quantity = Number(row.quantity ?? 0);
-    totalPalletsQuantity += quantity;
-    if (!row.company_id) {
-      unassignedPallets += 1;
-      continue;
-    }
-    const current = usage.get(row.company_id) ?? {
-      pallets: 0,
-      pieces: 0,
-      palletsQuantity: 0,
-      piecesQuantity: 0,
-    };
-    current.pallets += 1;
-    current.palletsQuantity += quantity;
-    usage.set(row.company_id, current);
+  const { data, error } = await supabase.rpc("get_companies_usage");
+  if (error || !data) {
+    throw new Error(error?.message ?? "تعذر تحميل استخدام الشركات");
   }
 
-  for (const row of piecesRows) {
-    const quantity = Number(row.quantity ?? 0);
-    totalPiecesQuantity += quantity;
-    if (!row.company_id) {
-      unassignedPieces += 1;
-      continue;
-    }
-    const current = usage.get(row.company_id) ?? {
-      pallets: 0,
-      pieces: 0,
-      palletsQuantity: 0,
-      piecesQuantity: 0,
-    };
-    current.pieces += 1;
-    current.piecesQuantity += quantity;
-    usage.set(row.company_id, current);
-  }
+  const result = data as unknown as {
+    rows?: Array<{
+      id: string;
+      name: string;
+      created_at: string;
+      updated_at: string;
+      pallets_count?: number;
+      pieces_count?: number;
+      materials_count?: number;
+      pallets_quantity?: number;
+      pieces_quantity?: number;
+      total_quantity?: number;
+    }>;
+    totals?: Partial<CompaniesTotals>;
+  };
 
-  const rows: CompanyUsage[] = companiesRows.map((company) => {
-    const counts = usage.get(company.id) ?? {
-      pallets: 0,
-      pieces: 0,
-      palletsQuantity: 0,
-      piecesQuantity: 0,
-    };
+  const rows: CompanyUsage[] = (result.rows ?? []).map((company) => {
+    const palletsCount = toNumber(company.pallets_count);
+    const piecesCount = toNumber(company.pieces_count);
+    const palletsQuantity = toNumber(company.pallets_quantity);
+    const piecesQuantity = toNumber(company.pieces_quantity);
+
     return {
-      ...company,
-      pallets_count: counts.pallets,
-      pieces_count: counts.pieces,
-      materials_count: counts.pallets + counts.pieces,
-      pallets_quantity: counts.palletsQuantity,
-      pieces_quantity: counts.piecesQuantity,
-      total_quantity: counts.palletsQuantity + counts.piecesQuantity,
+      id: company.id,
+      name: company.name,
+      created_at: company.created_at,
+      updated_at: company.updated_at,
+      pallets_count: palletsCount,
+      pieces_count: piecesCount,
+      materials_count: toNumber(company.materials_count ?? palletsCount + piecesCount),
+      pallets_quantity: palletsQuantity,
+      pieces_quantity: piecesQuantity,
+      total_quantity: toNumber(company.total_quantity ?? palletsQuantity + piecesQuantity),
     };
   });
 
+  const totals = result.totals;
   return {
     rows,
     totals: {
-      companies: rows.length,
-      pallets: palletsRows.length,
-      pieces: piecesRows.length,
-      pallets_quantity: totalPalletsQuantity,
-      pieces_quantity: totalPiecesQuantity,
-      total_quantity: totalPalletsQuantity + totalPiecesQuantity,
-      unassigned_pallets: unassignedPallets,
-      unassigned_pieces: unassignedPieces,
+      companies: toNumber(totals?.companies ?? rows.length),
+      pallets: toNumber(totals?.pallets),
+      pieces: toNumber(totals?.pieces),
+      pallets_quantity: toNumber(totals?.pallets_quantity),
+      pieces_quantity: toNumber(totals?.pieces_quantity),
+      total_quantity: toNumber(totals?.total_quantity),
+      unassigned_pallets: toNumber(totals?.unassigned_pallets),
+      unassigned_pieces: toNumber(totals?.unassigned_pieces),
     },
   };
 }
@@ -178,32 +113,24 @@ async function loadCompaniesUsage(supabase: DbClient): Promise<CompaniesOverview
 export async function listCompaniesWithUsage(
   adminClient?: DbClient,
 ): Promise<CompanyUsage[]> {
-  try {
-    const supabase = adminClient ?? (await getCompaniesClient());
-    const { rows } = await loadCompaniesUsage(supabase);
-    return rows;
-  } catch {
-    return [];
-  }
+  const supabase = adminClient ?? (await getCompaniesClient());
+  const { rows } = await loadCompaniesUsage(supabase);
+  return rows;
 }
 
 export async function getCompaniesOverview(
   adminClient?: DbClient,
 ): Promise<CompaniesOverview> {
-  try {
-    const supabase = adminClient ?? (await getCompaniesClient());
-    const overview = await loadCompaniesUsage(supabase);
-    return {
-      rows: [...overview.rows].sort(
-        (a, b) =>
-          b.pallets_count - a.pallets_count ||
-          a.name.localeCompare(b.name, "ar"),
-      ),
-      totals: overview.totals,
-    };
-  } catch {
-    return { rows: [], totals: EMPTY_TOTALS };
-  }
+  const supabase = adminClient ?? (await getCompaniesClient());
+  const overview = await loadCompaniesUsage(supabase);
+  return {
+    rows: [...overview.rows].sort(
+      (a, b) =>
+        b.pallets_count - a.pallets_count ||
+        a.name.localeCompare(b.name, "ar"),
+    ),
+    totals: overview.totals,
+  };
 }
 
 export async function resolveCompanyId(
@@ -213,39 +140,37 @@ export async function resolveCompanyId(
   const clean = (name ?? "").trim();
   if (!clean) return null;
 
-  try {
-    const { data: existing } = await supabase
-      .from("companies")
-      .select("id")
-      .ilike("name", clean)
-      .limit(1)
-      .maybeSingle();
+  const { data: existing, error: existingError } = await supabase
+    .from("companies")
+    .select("id")
+    .ilike("name", clean)
+    .limit(1)
+    .maybeSingle();
+  if (existingError) throw existingError;
 
-    if (existing) return existing.id;
+  if (existing) return existing.id;
 
-    const { data: inserted, error: insertError } = await supabase
-      .from("companies")
-      .insert({ name: clean })
-      .select("id")
-      .single();
+  const { data: inserted, error: insertError } = await supabase
+    .from("companies")
+    .insert({ name: clean })
+    .select("id")
+    .single();
 
-    if (insertError) {
-      if (insertError.code === "23505") {
-        const { data: again } = await supabase
-          .from("companies")
-          .select("id")
-          .ilike("name", clean)
-          .limit(1)
-          .maybeSingle();
-        return again?.id ?? null;
-      }
-      return null;
+  if (insertError) {
+    if (insertError.code === "23505") {
+      const { data: again, error: againError } = await supabase
+        .from("companies")
+        .select("id")
+        .ilike("name", clean)
+        .limit(1)
+        .maybeSingle();
+      if (againError) throw againError;
+      return again?.id ?? null;
     }
-
-    return inserted?.id ?? null;
-  } catch {
-    return null;
+    throw insertError;
   }
+
+  return inserted?.id ?? null;
 }
 
 export async function findCompanyIdsBySearch(
@@ -254,17 +179,15 @@ export async function findCompanyIdsBySearch(
 ): Promise<string[]> {
   const clean = term.trim();
   if (!clean) return [];
-  try {
-    const { data, error } = await supabase
+  const rows = await fetchAllRows((from, to) =>
+    supabase
       .from("companies")
       .select("id")
       .ilike("name", `%${clean}%`)
-      .limit(30);
-    if (error) return [];
-    return (data ?? []).map((row) => row.id);
-  } catch {
-    return [];
-  }
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  return rows.map((row) => row.id);
 }
 
 export async function companyNamesById(
@@ -272,4 +195,33 @@ export async function companyNamesById(
 ): Promise<Map<string, string>> {
   const companies = await listCompanies(client);
   return new Map(companies.map((company) => [company.id, company.name]));
+}
+
+export async function companyNamesByIds(
+  client: DbClient,
+  ids: Iterable<string | null | undefined>,
+): Promise<Map<string, string>> {
+  const unique = Array.from(
+    new Set(Array.from(ids).filter((id): id is string => Boolean(id))),
+  );
+  if (unique.length === 0) return new Map();
+
+  const chunkSize = 100;
+  const chunks: string[][] = [];
+  for (let index = 0; index < unique.length; index += chunkSize) {
+    chunks.push(unique.slice(index, index + chunkSize));
+  }
+  const responses = await Promise.all(
+    chunks.map((chunk) =>
+      client.from("companies").select("id, name").in("id", chunk),
+    ),
+  );
+  const names = new Map<string, string>();
+  for (const response of responses) {
+    if (response.error) throw response.error;
+    for (const row of response.data ?? []) {
+      names.set(row.id, row.name);
+    }
+  }
+  return names;
 }

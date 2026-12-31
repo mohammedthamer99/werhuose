@@ -72,7 +72,18 @@ export function WarehouseMap({
     return count;
   }, [byLocation, row, activeLevel]);
 
-  const companyNames = companies.map((company) => company.name);
+  const titlesByLocation = useMemo(() => {
+    const titles = new Map<string, string>();
+    for (const pallet of pallets) {
+      titles.set(pallet.location_code, palletItemsTitle(pallet));
+    }
+    return titles;
+  }, [pallets]);
+
+  const companyNames = useMemo(
+    () => companies.map((company) => company.name),
+    [companies],
+  );
   const occupancy = Math.round((levelOccupied / POSITIONS_PER_ROW) * 100);
 
   return (
@@ -175,6 +186,7 @@ export function WarehouseMap({
               (position) => {
                 const code = buildLocation(row, position, activeLevel);
                 const pallet = byLocation.get(code);
+                const title = pallet ? titlesByLocation.get(code) ?? "" : "";
                 return (
                   <button
                     key={code}
@@ -187,7 +199,7 @@ export function WarehouseMap({
                     }}
                     title={
                       pallet
-                        ? `${code} — ${palletItemsTitle(pallet)}${pallet.company_name ? ` — ${pallet.company_name}` : ""}${pallet.has_sticker ? " — مع ستيكر" : ""}`
+                        ? `${code} — ${title}${pallet.company_name ? ` — ${pallet.company_name}` : ""}${pallet.has_sticker ? " — مع ستيكر" : ""}`
                         : `${code} — فارغ`
                     }
                     className={cn(
@@ -205,7 +217,7 @@ export function WarehouseMap({
                     ) : null}
                     {pallet ? (
                       <span className="absolute bottom-1 max-w-[85%] truncate text-[7px] font-medium opacity-80">
-                        {palletItemsTitle(pallet)}
+                        {title}
                       </span>
                     ) : null}
                   </button>

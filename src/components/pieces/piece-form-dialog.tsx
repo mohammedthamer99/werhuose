@@ -1,24 +1,23 @@
 "use client";
 
 import { AlertTriangle, Loader2 } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { savePieceAction } from "@/app/actions/pieces";
+import {
+  checkPiecePalletWarning,
+  savePieceAction,
+} from "@/app/actions/pieces";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
-import { normalizeArabic } from "@/lib/utils";
 import { pieceSchema } from "@/lib/validations/piece";
-import type { Company, Piece, PalletStatus } from "@/types/domain";
+import type { Company, Piece } from "@/types/domain";
 
-export type PalletWarningSource = {
+type PalletMatch = {
   location_code: string;
-  item_name: string;
-  batch_code: string | null;
   company_name: string | null;
   quantity: number | null;
-  status: PalletStatus;
 };
 
 type FormValues = {
@@ -35,17 +34,21 @@ export function PieceFormDialog({
   onClose,
   companies,
   initial,
-  palletIndex,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   companies: Company[];
   initial?: Piece | null;
-  palletIndex: PalletWarningSource[];
   onSaved?: () => void;
 }) {
   const { toast } = useToast();
+  const [matchResult, setMatchResult] = useState<{
+    key: string;
+    matches: PalletMatch[];
+    error: string | null;
+  }>({ key: "", matches: [], error: null });
+  const requestRef = useRef(0);
   const {
     register,
     handleSubmit,
@@ -84,24 +87,58 @@ export function PieceFormDialog({
   const companyName = useWatch({ control, name: "company_name" });
   const itemName = useWatch({ control, name: "item_name" });
   const batchCode = useWatch({ control, name: "batch_code" });
+  const batch = batchCode.trim();
+  const item = itemName.trim();
+  const company = companyName.trim();
+  const queryKey = `${item}\u0000${batch}\u0000${company}`;
+  const matchState =
+    open && (batch || item) && matchResult.key === queryKey
+      ? matchResult
+      : null;
+  const matches = matchState?.matches ?? [];
+  const matchError = matchState?.error ?? null;
 
-  const matches = useMemo(() => {
-    const batch = normalizeArabic(batchCode);
-    const item = normalizeArabic(itemName);
-    const company = normalizeArabic(companyName);
-    if (!batch && !item) return [];
-    return palletIndex
-      .filter((pallet) => {
-        if (batch) return normalizeArabic(pallet.batch_code) === batch;
-        if (!item || normalizeArabic(pallet.item_name) !== item) return false;
-        if (!company) return true;
-        return (
-          !pallet.company_name ||
-          normalizeArabic(pallet.company_name) === company
-        );
+  useEffect(() => {
+    const requestId = requestRef.current + 1;
+    requestRef.current = requestId;
+    if (!open || (!batch && !item)) return;
+
+    const timeout = window.setTimeout(() => {
+      void checkPiecePalletWarning({
+        itemName: item,
+        batchCode: batch || undefined,
+        companyName: company || undefined,
       })
-      .slice(0, 5);
-  }, [batchCode, companyName, itemName, palletIndex]);
+        .then((result) => {
+          if (requestRef.current === requestId) {
+            setMatchResult({
+              key: queryKey,
+              matches: result.matches,
+              error: result.error,
+            });
+          }
+        })
+        .catch(() => {
+          if (requestRef.current === requestId) {
+            setMatchResult({
+              key: queryKey,
+              matches: [],
+              error: "تعذر التحقق من وجود المادة في الباليتات. حاول مرة أخرى.",
+            });
+          }
+        });
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timeout);
+      if (requestRef.current === requestId) requestRef.current += 1;
+    };
+  }, [open, batch, company, item, queryKey]);
+
+  const closeDialog = () => {
+    setMatchResult({ key: "", matches: [], error: null });
+    onClose();
+  };
 
   const onSubmit = handleSubmit(async (values) => {
     const parsed = pieceSchema.safeParse(values);
@@ -134,18 +171,18 @@ export function PieceFormDialog({
       variant: result.data?.warning ? "info" : "success",
     });
     onSaved?.();
-    onClose();
+    closeDialog();
   });
 
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={closeDialog}
       title={initial ? "تعديل القطعة" : "إضافة قطعة"}
       description="القطع هي المواد المسجلة خارج الباليتات."
       footer={
         <>
-          <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
+          <Button variant="outline" onClick={closeDialog} disabled={isSubmitting}>
             إلغاء
           </Button>
           <Button onClick={onSubmit} disabled={isSubmitting}>
@@ -195,6 +232,15 @@ export function PieceFormDialog({
             <Input type="date" {...register("expiry_date")} />
           </Field>
         </div>
+
+        {matchError ? (
+          <div
+            role="status"
+            className="rounded-xl border border-danger/30 bg-danger-soft/50 p-3 text-xs font-semibold leading-6 text-danger"
+          >
+            {matchError}
+          </div>
+        ) : null}
 
         {matches.length > 0 ? (
           <div className="rounded-xl border border-warn/30 bg-warn-soft/70 p-3">

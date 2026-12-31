@@ -3,7 +3,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ACTION_LABELS, STATUS_LABELS } from "@/types/domain";
 import { formatDate, formatDateTime, toCsv } from "@/lib/utils";
 import { listAllActivityForExport } from "./activity-log.service";
-import { listCompaniesWithUsage } from "./companies.service";
+import {
+  companyNamesById,
+  listCompaniesWithUsage,
+} from "./companies.service";
 import { listAllPallets } from "./pallets.service";
 import { listAllPieces } from "./pieces.service";
 
@@ -19,8 +22,8 @@ function todayStamp(): string {
 }
 
 export async function buildInventoryRows(): Promise<ReportRow[]> {
-  const admin = createAdminClient();
-  const pallets = await listAllPallets(admin);
+  const admin = await createAdminClient();
+  const pallets = await listAllPallets(admin, null);
   return [
     [
       "اسم المادة",
@@ -56,7 +59,7 @@ export async function buildInventoryReport(): Promise<ReportFile> {
 }
 
 export async function buildPiecesReport(): Promise<ReportFile> {
-  const admin = createAdminClient();
+  const admin = await createAdminClient();
   const pieces = await listAllPieces(admin);
   const rows: (string | number | null)[][] = [
     [
@@ -86,7 +89,7 @@ export async function buildPiecesReport(): Promise<ReportFile> {
 }
 
 export async function buildActivityReport(): Promise<ReportFile> {
-  const admin = createAdminClient();
+  const admin = await createAdminClient();
   const logs = await listAllActivityForExport({}, admin);
   const rows: (string | number | null)[][] = [
     [
@@ -122,7 +125,7 @@ export async function buildActivityReport(): Promise<ReportFile> {
 }
 
 export async function buildCompaniesReport(): Promise<ReportFile> {
-  const admin = createAdminClient();
+  const admin = await createAdminClient();
   const companies = await listCompaniesWithUsage(admin);
   const rows: (string | number | null)[][] = [
     ["الشركة", "عدد الباليتات", "عدد القطع", "إجمالي السجلات", "إجمالي الكمية"],
@@ -142,10 +145,11 @@ export async function buildCompaniesReport(): Promise<ReportFile> {
 }
 
 export async function buildExpiringReport(): Promise<ReportFile> {
-  const admin = createAdminClient();
+  const admin = await createAdminClient();
+  const namesPromise = companyNamesById(admin);
   const [pallets, pieces] = await Promise.all([
-    listAllPallets(admin),
-    listAllPieces(admin),
+    listAllPallets(admin, namesPromise),
+    listAllPieces(admin, namesPromise),
   ]);
   const limit = new Date();
   limit.setDate(limit.getDate() + 30);

@@ -8,7 +8,7 @@ export function SetupNotice() {
         إعداد Supabase مطلوب
       </p>
       <ol className="list-inside list-decimal space-y-1.5 text-xs text-muted">
-        <li>أنشئ مشروعاً في Supabase ثم نفّذ ملف <code className="rounded bg-card px-1 py-0.5 font-mono" dir="ltr">supabase/schema.sql</code>.</li>
+        <li>أنشئ مشروعاً في Supabase ثم نفّذ ملفات قاعدة البيانات بالترتيب الموضح في README.</li>
         <li>
           <span className="inline-flex items-center gap-1">
             <KeyRound className="size-3.5" />
@@ -16,13 +16,14 @@ export function SetupNotice() {
           </span>
           <pre className="mt-1.5 overflow-x-auto rounded-lg bg-card p-2 font-mono text-[11px] leading-5" dir="ltr">
 {`NEXT_PUBLIC_SUPABASE_URL=...
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-SUPABASE_SERVICE_ROLE_KEY=...`}
+SUPABASE_SERVICE_ROLE_KEY=...
+ADMIN_PIN_HASH=...
+AUTH_IP_HASH_SECRET=...`}
           </pre>
         </li>
         <li className="inline-flex items-center gap-1">
           <TerminalSquare className="size-3.5" />
-          أنشئ أول مستخدم من لوحة Supabase ثم رقّه إلى مدير عبر SQL الموضح في نهاية الملف.
+          أنشئ رمز الدخول عبر <code className="rounded bg-card px-1 py-0.5 font-mono" dir="ltr">npm run hash-pin</code> ثم ضع الناتج في <code className="rounded bg-card px-1 py-0.5 font-mono" dir="ltr">ADMIN_PIN_HASH</code>.
         </li>
       </ol>
     </div>

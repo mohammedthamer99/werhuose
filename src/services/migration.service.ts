@@ -60,7 +60,7 @@ export async function importLegacyBackup(
   text: string,
 ): Promise<MigrationImportReport> {
   const parsed: ParsedBackup = parseLegacyBackup(text);
-  const admin = createAdminClient();
+  const admin = await createAdminClient({ audit: false });
   const startedAt = new Date().toISOString();
 
   const companies = emptySection();
@@ -70,13 +70,16 @@ export async function importLegacyBackup(
 
   // ---- Companies ----
   const companyIdByKey = new Map<string, string>();
-  const existingCompanies = await admin
-    .from("companies")
-    .select("id, name")
-    .order("name");
+  const existingCompanies = await fetchAllRows((from, to) =>
+    admin
+      .from("companies")
+      .select("id, name")
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 
-  if (existingCompanies.error) throw existingCompanies.error;
-  for (const company of existingCompanies.data ?? []) {
+  for (const company of existingCompanies) {
     companyIdByKey.set(normalizeArabic(company.name), company.id);
   }
 
@@ -114,18 +117,21 @@ export async function importLegacyBackup(
   }
 
   // ---- Pallets ----
-  const existingPallets = await admin
-    .from("pallets")
-    .select("location_code, legacy_key");
-
-  if (existingPallets.error) throw existingPallets.error;
+  const existingPallets = await fetchAllRows((from, to) =>
+    admin
+      .from("pallets")
+      .select("id, location_code, legacy_key")
+      .order("location_code", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   const existingPalletKeys = new Set(
-    (existingPallets.data ?? [])
+    existingPallets
       .map((row) => row.legacy_key)
       .filter((value): value is string => Boolean(value)),
   );
   const occupiedLocations = new Set(
-    (existingPallets.data ?? []).map((row) => row.location_code),
+    existingPallets.map((row) => row.location_code),
   );
 
   const palletRows: TablesInsert<"pallets">[] = [];
@@ -183,10 +189,15 @@ export async function importLegacyBackup(
   }
 
   // ---- Pieces ----
-  const existingPieces = await admin.from("pieces").select("legacy_key");
-  if (existingPieces.error) throw existingPieces.error;
+  const existingPieces = await fetchAllRows((from, to) =>
+    admin
+      .from("pieces")
+      .select("id, legacy_key")
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   const existingPieceKeys = new Set(
-    (existingPieces.data ?? [])
+    existingPieces
       .map((row) => row.legacy_key)
       .filter((value): value is string => Boolean(value)),
   );
@@ -231,13 +242,16 @@ export async function importLegacyBackup(
   }
 
   // ---- Activity log ----
-  const existingLogs = await admin
-    .from("activity_logs")
-    .select("legacy_key")
-    .not("legacy_key", "is", null);
-  if (existingLogs.error) throw existingLogs.error;
+  const existingLogs = await fetchAllRows((from, to) =>
+    admin
+      .from("activity_logs")
+      .select("id, legacy_key")
+      .not("legacy_key", "is", null)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
   const existingLogKeys = new Set(
-    (existingLogs.data ?? [])
+    existingLogs
       .map((row) => row.legacy_key)
       .filter((value): value is string => Boolean(value)),
   );
@@ -297,9 +311,16 @@ export async function importLegacyBackup(
 }
 
 export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
-  const admin = createAdminClient();
+  const admin = await createAdminClient();
   const [companies, pallets, pieces, activity, profiles] = await Promise.all([
-    admin.from("companies").select("*").order("name"),
+    fetchAllRows((from, to) =>
+      admin
+        .from("companies")
+        .select("*")
+        .order("name", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
     fetchAllRows((from, to) =>
       admin
         .from("pallets")
@@ -307,6 +328,7 @@ export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
         .order("row_code")
         .order("position_number")
         .order("level_number")
+        .order("id")
         .range(from, to),
     ),
     fetchAllRows((from, to) =>
@@ -325,21 +347,23 @@ export async function buildDatabaseBackup(): Promise<DatabaseBackup> {
         .order("id", { ascending: false })
         .range(from, to),
     ),
-    admin.from("profiles").select("id, full_name, role, created_at"),
+    fetchAllRows((from, to) =>
+      admin
+        .from("profiles")
+        .select("id, full_name, role, created_at")
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
   ]);
-
-  for (const result of [companies, profiles]) {
-    if (result.error) throw result.error;
-  }
 
   return {
     version: 2,
     source: "mustawadi",
     exported_at: new Date().toISOString(),
-    companies: companies.data ?? [],
+    companies,
     pallets,
     pieces,
     activity_logs: activity,
-    profiles: profiles.data ?? [],
+    profiles,
   };
 }
