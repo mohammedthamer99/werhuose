@@ -102,8 +102,6 @@ begin
   exception when others then
     v_failed := true;
   end;
-  drop trigger fail_atomic_move_test on public.pallets;
-  drop function public.fail_atomic_move_test();
   if not v_failed
     or not exists (select 1 from public.pallets where location_code = 'E-01-01')
     or not exists (select 1 from public.pallets where location_code = 'F-01-01') then
@@ -147,7 +145,10 @@ begin
   if not v_failed then
     raise exception 'withdrawal larger than available quantity was accepted';
   end if;
-end $$;
+end $;
+
+drop trigger fail_atomic_move_test on public.pallets;
+drop function public.fail_atomic_move_test();
 
 reset role;
 
