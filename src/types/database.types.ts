@@ -366,6 +366,33 @@ export type Database = {
           total_quantity: number;
         }[];
       };
+      get_companies_usage: {
+        Args: Record<string, never>;
+        Returns: {
+          rows: {
+            id: string;
+            name: string;
+            created_at: string;
+            updated_at: string;
+            pallets_count: number;
+            pieces_count: number;
+            materials_count: number;
+            pallets_quantity: number;
+            pieces_quantity: number;
+            total_quantity: number;
+          }[];
+          totals: {
+            companies: number;
+            pallets: number;
+            pieces: number;
+            pallets_quantity: number;
+            pieces_quantity: number;
+            total_quantity: number;
+            unassigned_pallets: number;
+            unassigned_pieces: number;
+          };
+        };
+      };
       is_admin: {
         Args: Record<string, never>;
         Returns: boolean;

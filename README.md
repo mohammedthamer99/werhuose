@@ -34,6 +34,7 @@ SUPABASE_SERVICE_ROLE_KEY=
 2. `supabase/auth_permissions_enum.sql` — منفرداً في معاملة واحدة.
 3. `supabase/auth_permissions_schema.sql` — الحسابات والصلاحيات وسياسات RLS.
 4. `supabase/stickers_schema.sql` — جداول الستيكر وسياساتها.
+5. ملفات `supabase/migrations/*.sql` — الترحيلات اللاحقة بالترتيب الزمني.
 
 يجب تشغيل ملف enum منفرداً لأن PostgreSQL لا يسمح باستخدام قيمة enum جديدة في
 نفس المعاملة التي أضافتها. لا تترك قاعدة البيانات بسياسات مفتوحة أو وصول anon.

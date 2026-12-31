@@ -65,112 +65,65 @@ const EMPTY_TOTALS: CompaniesTotals = {
   unassigned_pieces: 0,
 };
 
+function toNumber(value: unknown): number {
+  const numberValue = Number(value ?? 0);
+  return Number.isFinite(numberValue) ? numberValue : 0;
+}
+
 async function loadCompaniesUsage(supabase: DbClient): Promise<CompaniesOverview> {
-  const [companiesRows, palletsRows, piecesRows] = await Promise.all([
-    fetchAllRows((from, to) =>
-      supabase
-        .from("companies")
-        .select("id, name, created_at, updated_at")
-        .order("name", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from("pallets")
-        .select("company_id, quantity")
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from("pieces")
-        .select("company_id, quantity")
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
-  ]);
-
-  const usage = new Map<
-    string,
-    {
-      pallets: number;
-      pieces: number;
-      palletsQuantity: number;
-      piecesQuantity: number;
-    }
-  >();
-
-  let unassignedPallets = 0;
-  let unassignedPieces = 0;
-  let totalPalletsQuantity = 0;
-  let totalPiecesQuantity = 0;
-
-  for (const row of palletsRows) {
-    const quantity = Number(row.quantity ?? 0);
-    totalPalletsQuantity += quantity;
-    if (!row.company_id) {
-      unassignedPallets += 1;
-      continue;
-    }
-    const current = usage.get(row.company_id) ?? {
-      pallets: 0,
-      pieces: 0,
-      palletsQuantity: 0,
-      piecesQuantity: 0,
-    };
-    current.pallets += 1;
-    current.palletsQuantity += quantity;
-    usage.set(row.company_id, current);
+  const { data, error } = await supabase.rpc("get_companies_usage");
+  if (error || !data) {
+    throw new Error(error?.message ?? "تعذر تحميل استخدام الشركات");
   }
 
-  for (const row of piecesRows) {
-    const quantity = Number(row.quantity ?? 0);
-    totalPiecesQuantity += quantity;
-    if (!row.company_id) {
-      unassignedPieces += 1;
-      continue;
-    }
-    const current = usage.get(row.company_id) ?? {
-      pallets: 0,
-      pieces: 0,
-      palletsQuantity: 0,
-      piecesQuantity: 0,
-    };
-    current.pieces += 1;
-    current.piecesQuantity += quantity;
-    usage.set(row.company_id, current);
-  }
+  const result = data as unknown as {
+    rows?: Array<{
+      id: string;
+      name: string;
+      created_at: string;
+      updated_at: string;
+      pallets_count?: number;
+      pieces_count?: number;
+      materials_count?: number;
+      pallets_quantity?: number;
+      pieces_quantity?: number;
+      total_quantity?: number;
+    }>;
+    totals?: Partial<CompaniesTotals>;
+  };
 
-  const rows: CompanyUsage[] = companiesRows.map((company) => {
-    const counts = usage.get(company.id) ?? {
-      pallets: 0,
-      pieces: 0,
-      palletsQuantity: 0,
-      piecesQuantity: 0,
-    };
+  const rows: CompanyUsage[] = (result.rows ?? []).map((company) => {
+    const palletsCount = toNumber(company.pallets_count);
+    const piecesCount = toNumber(company.pieces_count);
+    const palletsQuantity = toNumber(company.pallets_quantity);
+    const piecesQuantity = toNumber(company.pieces_quantity);
+
     return {
-      ...company,
-      pallets_count: counts.pallets,
-      pieces_count: counts.pieces,
-      materials_count: counts.pallets + counts.pieces,
-      pallets_quantity: counts.palletsQuantity,
-      pieces_quantity: counts.piecesQuantity,
-      total_quantity: counts.palletsQuantity + counts.piecesQuantity,
+      id: company.id,
+      name: company.name,
+      created_at: company.created_at,
+      updated_at: company.updated_at,
+      pallets_count: palletsCount,
+      pieces_count: piecesCount,
+      materials_count: toNumber(company.materials_count ?? palletsCount + piecesCount),
+      pallets_quantity: palletsQuantity,
+      pieces_quantity: piecesQuantity,
+      total_quantity: toNumber(company.total_quantity ?? palletsQuantity + piecesQuantity),
     };
   });
 
+  const totals = result.totals;
   return {
     rows,
     totals: {
-      companies: rows.length,
-      pallets: palletsRows.length,
-      pieces: piecesRows.length,
-      pallets_quantity: totalPalletsQuantity,
-      pieces_quantity: totalPiecesQuantity,
-      total_quantity: totalPalletsQuantity + totalPiecesQuantity,
-      unassigned_pallets: unassignedPallets,
-      unassigned_pieces: unassignedPieces,
+      companies: toNumber(totals?.companies ?? rows.length),
+      pallets: toNumber(totals?.pallets),
+      pieces: toNumber(totals?.pieces),
+      pallets_quantity: toNumber(totals?.pallets_quantity),
+      pieces_quantity: toNumber(totals?.pieces_quantity),
+      total_quantity: toNumber(totals?.total_quantity),
+      unassigned_pallets: toNumber(totals?.unassigned_pallets),
+      unassigned_pieces: toNumber(totals?.unassigned_pieces),
     },
   };
 }
