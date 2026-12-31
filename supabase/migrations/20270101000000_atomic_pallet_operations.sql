@@ -106,12 +106,12 @@ begin
     select
       case when count(nullif(value ->> 'quantity', '')::numeric) = 0 then null
            else sum(nullif(value ->> 'quantity', '')::numeric) end,
-      min(nullif(value ->> 'expiry_date', '')::date)
-    into v_primary_quantity, v_expiry_date
+      min(nullif(value ->> 'expiry_date', '')::date),
+      bool_and(coalesce((value ->> 'has_sticker')::boolean, false))
+    into v_primary_quantity, v_expiry_date, v_has_sticker
     from jsonb_array_elements(v_remaining_items);
 
     v_carton_packing := nullif(v_primary ->> 'carton_packing', '')::numeric;
-    v_has_sticker := coalesce((v_primary ->> 'has_sticker')::boolean, false);
     v_metadata := coalesce(v_pallet.metadata, '{}'::jsonb) - 'items';
     if jsonb_array_length(v_remaining_items) > 1 then
       v_metadata := jsonb_set(v_metadata, '{items}', v_remaining_items, true);
@@ -286,11 +286,11 @@ begin
     select
       case when count(nullif(value ->> 'quantity', '')::numeric) = 0 then null
            else sum(nullif(value ->> 'quantity', '')::numeric) end,
-      min(nullif(value ->> 'expiry_date', '')::date)
-    into v_primary_quantity, v_expiry_date
+      min(nullif(value ->> 'expiry_date', '')::date),
+      bool_and(coalesce((value ->> 'has_sticker')::boolean, false))
+    into v_primary_quantity, v_expiry_date, v_has_sticker
     from jsonb_array_elements(v_remaining_items);
     v_carton_packing := nullif(v_primary ->> 'carton_packing', '')::numeric;
-    v_has_sticker := coalesce((v_primary ->> 'has_sticker')::boolean, false);
     v_metadata := coalesce(v_source.metadata, '{}'::jsonb) - 'items';
     if jsonb_array_length(v_remaining_items) > 1 then
       v_metadata := jsonb_set(v_metadata, '{items}', v_remaining_items, true);
