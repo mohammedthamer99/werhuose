@@ -243,7 +243,7 @@ begin
 
   perform set_config('app.skip_activity_log', '1', true);
 
-  if found and v_occupant.id is not null then
+  if v_occupant.id is not null then
     delete from public.pallets where id = v_occupant.id;
     insert into public.activity_logs (
       action_type, item_name, company_id, batch_code, quantity,
