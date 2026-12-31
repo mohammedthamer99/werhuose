@@ -147,10 +147,9 @@ begin
   end if;
 end $;
 
+reset role;
 drop trigger fail_atomic_move_test on public.pallets;
 drop function public.fail_atomic_move_test();
-
-reset role;
 
 -- Used by the Node test to force overlapping calls against the same row.
 create or replace function public.atomic_withdraw_test_delay()
