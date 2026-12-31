@@ -4,20 +4,21 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getServiceRoleKey } from "@/lib/supabase/env";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
+import {
+  findPalletMatchesWithClient,
+  type PalletMatch,
+} from "@/lib/pallet-matches";
 import { normalizeArabic, todayISO } from "@/lib/utils";
 import type { Database } from "@/types/database.types";
-import type {
-  Company,
-  Paginated,
-  PalletStatus,
-  Piece,
-} from "@/types/domain";
+import type { Company, Paginated, Piece } from "@/types/domain";
 import {
   companyNamesById,
   companyNamesByIds,
   findCompanyIdsBySearch,
   listCompanies,
 } from "./companies.service";
+
+export type { PalletMatch } from "@/lib/pallet-matches";
 
 type DbClient = SupabaseClient<Database>;
 
@@ -40,17 +41,6 @@ export type PieceFilters = {
 export type PiecesPageData = {
   result: Paginated<Piece>;
   companies: Company[];
-};
-
-export type PalletMatch = {
-  id: string;
-  location_code: string;
-  item_name: string;
-  batch_code: string | null;
-  quantity: number | null;
-  status: PalletStatus;
-  company_id: string | null;
-  company_name: string | null;
 };
 
 export async function listPieces(
@@ -246,58 +236,7 @@ export async function findPalletMatches(input: {
 }): Promise<PalletMatch[]> {
   try {
     const supabase = await getPiecesClient();
-    const batch = (input.batchCode ?? "").trim();
-    const item = (input.itemName ?? "").trim();
-    const companyName = (input.companyName ?? "").trim();
-    if (!batch && !item) return [];
-
-    const term = batch || item;
-    const rawSafe = term.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
-    const normalized = normalizeArabic(rawSafe);
-    if (!rawSafe || !normalized) return [];
-
-    const { data, error } = await supabase
-      .from("pallets")
-      .select(
-        "id, location_code, item_name, batch_code, quantity, status, company_id",
-      )
-      .or(
-        [
-          `search_text.ilike.%${normalized}%`,
-          `item_name.ilike.%${rawSafe}%`,
-          `batch_code.ilike.%${rawSafe}%`,
-        ].join(","),
-      )
-      .order("location_code", { ascending: true })
-      .limit(500);
-
-    if (error || !data || data.length === 0) return [];
-
-    const names = await companyNamesByIds(
-      supabase,
-      data.map((row) => row.company_id),
-    );
-    const batchNorm = normalizeArabic(batch);
-    const itemNorm = normalizeArabic(item);
-    const companyNorm = normalizeArabic(companyName);
-
-    return data
-      .map((row) => ({
-        ...row,
-        company_name: row.company_id
-          ? names.get(row.company_id) ?? null
-          : null,
-      }))
-      .filter((row) => {
-        if (batch) return normalizeArabic(row.batch_code) === batchNorm;
-        if (!item || normalizeArabic(row.item_name) !== itemNorm) return false;
-        if (!companyNorm) return true;
-        return (
-          !row.company_name ||
-          normalizeArabic(row.company_name) === companyNorm
-        );
-      })
-      .slice(0, 5);
+    return await findPalletMatchesWithClient(supabase, input);
   } catch {
     return [];
   }

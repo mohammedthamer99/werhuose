@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { EXPIRY_WARNING_DAYS } from "./constants";
+import { EXPIRY_WARNING_DAYS } from "./constants.ts";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
