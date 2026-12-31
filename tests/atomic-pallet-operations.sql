@@ -145,7 +145,7 @@ begin
   if not v_failed then
     raise exception 'withdrawal larger than available quantity was accepted';
   end if;
-end $;
+end $$;
 
 reset role;
 drop trigger fail_atomic_move_test on public.pallets;
