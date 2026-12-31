@@ -398,12 +398,43 @@ export type Database = {
         Args: { p_location: string; p_quantity: number };
         Returns: { remaining: number; cleared: boolean };
       };
+      withdraw_multi_item: {
+        Args: {
+          p_location: string;
+          p_item_index: number;
+          p_item_name: string;
+          p_batch_code: string | null;
+          p_expected_quantity: number | null;
+          p_quantity: number;
+          p_can_delete?: boolean;
+        };
+        Returns: {
+          remaining: number;
+          item_remaining: number;
+          cleared: boolean;
+        };
+      };
       move_pallet: {
         Args: {
           p_source: string;
           p_row: string;
           p_position: number;
           p_level: number;
+        };
+        Returns: { destination: string };
+      };
+      move_pallet_atomic: {
+        Args: {
+          p_source: string;
+          p_row: string;
+          p_position: number;
+          p_level: number;
+          p_item_index?: number | null;
+          p_item_name?: string | null;
+          p_batch_code?: string | null;
+          p_expected_quantity?: number | null;
+          p_replace_occupied?: boolean;
+          p_actor_name?: string | null;
         };
         Returns: { destination: string };
       };

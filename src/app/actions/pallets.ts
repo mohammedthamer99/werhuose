@@ -746,60 +746,29 @@ export async function withdrawPalletAction(
           };
         }
 
-        const remainingItem = selected.quantity - parsed.data.quantity;
-        const updatedItems = items
-          .map((item, index) =>
-            index === itemIndex
-              ? { ...item, quantity: remainingItem }
-              : item,
-          )
-          .filter((item) => item.quantity === null || item.quantity > 0);
-
-        if (updatedItems.length === 0) {
-          if (!hasPermission(user, "inventory.delete")) {
-            return {
-              ok: false,
-              message: "سحب كامل الكمية يتطلب صلاحية حذف الباليتات",
-            };
-          }
-          const { error } = await supabase
-            .from("pallets")
-            .delete()
-            .eq("id", palletRow.id);
-          if (error) throw error;
-          revalidateWarehouse();
-          return {
-            ok: true,
-            message: "تم سحب الكمية وإخلاء الموقع",
-            data: { remaining: 0, cleared: true },
-          };
-        }
-
-        const primary = derivePrimaryItem(updatedItems);
-        const metadata = buildPalletMetadata(
-          palletRow.metadata ?? {},
-          updatedItems,
-        );
-        const { error } = await supabase
-          .from("pallets")
-          .update({
-            item_name: primary.item_name,
-            batch_code: primary.batch_code,
-            quantity: primary.quantity,
-            carton_packing: primary.carton_packing,
-            expiry_date: primary.expiry_date,
-            has_sticker: primary.has_sticker,
-            metadata,
-          })
-          .eq("id", palletRow.id);
+        const { data, error } = await supabase.rpc("withdraw_multi_item", {
+          p_location: parsed.data.location,
+          p_item_index: itemIndex,
+          p_item_name: selected.item_name,
+          p_batch_code: selected.batch_code,
+          p_expected_quantity: selected.quantity,
+          p_quantity: parsed.data.quantity,
+          p_can_delete: hasPermission(user, "inventory.delete"),
+        });
         if (error) throw error;
 
         revalidateWarehouse();
-        const remaining = primary.quantity ?? 0;
+        const result = data as unknown as {
+          remaining: number;
+          item_remaining: number;
+          cleared: boolean;
+        };
         return {
           ok: true,
-          message: `تم السحب من «${selected.item_name}»، الكمية المتبقية للباليت: ${remaining}`,
-          data: { remaining, cleared: false },
+          message: result.cleared
+            ? "تم سحب الكمية وإخلاء الموقع"
+            : `تم السحب من «${selected.item_name}»، الكمية المتبقية للباليت: ${result.remaining}`,
+          data: { remaining: Number(result.remaining), cleared: result.cleared },
         };
       }
     }
@@ -893,119 +862,45 @@ export async function movePalletAction(
       .maybeSingle();
     if (occupantError) throw occupantError;
 
-    if (occupant) {
-      if (!options?.replaceOccupied) {
-        return {
-          ok: false,
-          message: `الموقع ${destination} مشغول بالباليت «${occupant.item_name}». هل تريد النقل وحذف الباليت القديم؟`,
-          occupied: {
-            id: occupant.id,
-            itemName: occupant.item_name,
-            location: occupant.location_code,
-          },
-        };
-      }
-
-      if (!hasPermission(user, "inventory.delete")) {
-        return { ok: false, message: "حذف الباليت القديم يتطلب صلاحية حذف المخزون" };
-      }
-      const { error: deleteError } = await supabase
-        .from("pallets")
-        .delete()
-        .eq("id", occupant.id);
-      if (deleteError) throw deleteError;
-    }
-
-    if (!isPartialMove) {
-      const { data, error } = await supabase.rpc("move_pallet", {
-        p_source: source,
-        p_row: row_code,
-        p_position: position_number,
-        p_level: level_number,
-      });
-      if (error) throw error;
-
-      revalidateWarehouse();
-      const result = data as unknown as { destination: string };
+    const replaceOccupied = Boolean(options?.replaceOccupied);
+    if (occupant && !replaceOccupied) {
       return {
-        ok: true,
-        message: `تم نقل الباليت إلى ${result.destination}${
-          occupant ? " وحذف الباليت القديم" : ""
-        }`,
-        data: result,
+        ok: false,
+        message: `الموقع ${destination} مشغول بالباليت «${occupant.item_name}». هل تريد النقل وحذف الباليت القديم؟`,
+        occupied: {
+          id: occupant.id,
+          itemName: occupant.item_name,
+          location: occupant.location_code,
+        },
       };
     }
-
-    const selected = items[itemIndex!]!;
-    const remainingItems = items.filter((_, index) => index !== itemIndex);
-
-    const { data: inserted, error: insertError } = await supabase
-      .from("pallets")
-      .insert({
-        row_code,
-        position_number,
-        level_number,
-        company_id: sourcePallet.company_id,
-        item_name: selected.item_name,
-        batch_code: selected.batch_code,
-        quantity: selected.quantity,
-        carton_packing: selected.carton_packing,
-        has_sticker: selected.has_sticker,
-        status: sourcePallet.status,
-        expiry_date: selected.expiry_date,
-        metadata: buildPalletMetadata({}, [selected]),
-      })
-      .select("id")
-      .single();
-    if (insertError) throw insertError;
-
-    const newPrimary = derivePrimaryItem(remainingItems);
-    const sourceMetadata = buildPalletMetadata(
-      sourcePallet.metadata ?? {},
-      remainingItems,
-    );
-    const { error: updateError } = await supabase
-      .from("pallets")
-      .update({
-        item_name: newPrimary.item_name,
-        batch_code: newPrimary.batch_code,
-        quantity: newPrimary.quantity,
-        carton_packing: newPrimary.carton_packing,
-        expiry_date: newPrimary.expiry_date,
-        has_sticker: newPrimary.has_sticker,
-        metadata: sourceMetadata,
-      })
-      .eq("id", sourcePallet.id);
-    if (updateError) {
-      await supabase.from("pallets").delete().eq("id", inserted.id);
-      throw updateError;
+    if (replaceOccupied && !hasPermission(user, "inventory.delete")) {
+      return { ok: false, message: "حذف الباليت القديم يتطلب صلاحية حذف المخزون" };
     }
 
-    const { error: logError } = await supabase.from("activity_logs").insert({
-      action_type: "move",
-      item_name: selected.item_name,
-      company_id: sourcePallet.company_id,
-      batch_code: selected.batch_code,
-      quantity: selected.quantity,
-      source_location: source,
-      destination_location: destination,
-      user_id: null,
-      metadata: {
-        status: sourcePallet.status,
-        partial: true,
-        moved_item: selected.item_name,
-        actor_name: user.full_name,
-      },
+    const selected = isPartialMove ? items[itemIndex!]! : null;
+    const { data, error } = await supabase.rpc("move_pallet_atomic", {
+      p_source: source,
+      p_row: row_code,
+      p_position: position_number,
+      p_level: level_number,
+      p_item_index: isPartialMove ? itemIndex! : null,
+      p_item_name: selected?.item_name ?? null,
+      p_batch_code: selected?.batch_code ?? null,
+      p_expected_quantity: selected?.quantity ?? null,
+      p_replace_occupied: replaceOccupied,
+      p_actor_name: user.full_name,
     });
-    if (logError) console.warn("partial move activity log error:", logError);
+    if (error) throw error;
 
     revalidateWarehouse();
+    const result = data as unknown as { destination: string };
     return {
       ok: true,
-      message: `تم نقل المادة «${selected.item_name}» إلى ${destination}${
-        occupant ? " وحذف الباليت القديم" : ""
-      }`,
-      data: { destination },
+      message: isPartialMove
+        ? `تم نقل المادة «${selected!.item_name}» إلى ${result.destination}${occupant ? " وحذف الباليت القديم" : ""}`
+        : `تم نقل الباليت إلى ${result.destination}${occupant ? " وحذف الباليت القديم" : ""}`,
+      data: result,
     };
   } catch (error) {
     return { ok: false, message: formatDbError(error, "تعذر نقل الباليت") };
