@@ -10,7 +10,7 @@ alter table public.pallets add column if not exists has_sticker boolean not null
 create or replace function public.fail_atomic_move_test()
 returns trigger language plpgsql as $fn$
 begin
-  if old.location_code = 'E-01-01' and new.location_code = 'G-01-01' then
+  if old.row_code = 'E' and new.row_code = 'G' then
     raise exception 'forced update failure';
   end if;
   return new;
