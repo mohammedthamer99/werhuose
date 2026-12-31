@@ -7,6 +7,19 @@ alter table public.pallets add column if not exists has_sticker boolean not null
 
 \ir ../supabase/migrations/20270101000000_atomic_pallet_operations.sql
 
+create or replace function public.fail_atomic_move_test()
+returns trigger language plpgsql as $fn$
+begin
+  if old.location_code = 'E-01-01' and new.location_code = 'G-01-01' then
+    raise exception 'forced update failure';
+  end if;
+  return new;
+end;
+$fn$;
+create trigger fail_atomic_move_test
+  before update on public.pallets
+  for each row execute function public.fail_atomic_move_test();
+
 set role service_role;
 select set_config('test.auth_role', 'service_role', false);
 select set_config('test.auth_uid', '', false);
@@ -83,19 +96,6 @@ begin
   values ('E', 1, 1, 'مصدر يجب أن يبقى', 4);
   insert into public.pallets (row_code, position_number, level_number, item_name, quantity)
   values ('F', 1, 1, 'وجهة يجب أن تبقى', 2);
-  create or replace function public.fail_atomic_move_test()
-  returns trigger language plpgsql as $fn$
-  begin
-    if old.location_code = 'E-01-01' and new.location_code = 'G-01-01' then
-      raise exception 'forced update failure';
-    end if;
-    return new;
-  end;
-  $fn$;
-  create trigger fail_atomic_move_test
-    before update on public.pallets
-    for each row execute function public.fail_atomic_move_test();
-
   v_failed := false;
   begin
     perform public.move_pallet_atomic('E-01-01', 'G', 1, 1, null, null, null, null, true, 'مسؤول اختبار');
