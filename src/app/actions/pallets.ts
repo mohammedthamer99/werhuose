@@ -884,7 +884,7 @@ export async function movePalletAction(
       p_row: row_code,
       p_position: position_number,
       p_level: level_number,
-      p_item_index: isPartialMove ? itemIndex : null,
+      p_item_index: isPartialMove ? itemIndex! : null,
       p_item_name: selected?.item_name ?? null,
       p_batch_code: selected?.batch_code ?? null,
       p_expected_quantity: selected?.quantity ?? null,
