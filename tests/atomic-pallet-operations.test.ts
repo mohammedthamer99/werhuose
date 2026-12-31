@@ -34,7 +34,7 @@ function runPsqlAsync(url: string, sql: string): Promise<{
   });
 }
 
-test("atomic pallet move/replacement and multi-item withdrawal", () => {
+test("atomic pallet move/replacement and multi-item withdrawal", async () => {
   const databaseName = `weruho_atomic_pallet_${process.pid}_${Date.now()}`;
   const created = runPsql(databaseUrl, ["-c", `create database "${databaseName}"`]);
   assert.equal(created.status, 0, created.stderr);
