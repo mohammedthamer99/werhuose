@@ -198,7 +198,7 @@ begin
     raise exception 'رقم الموقع يجب أن يكون بين 1 و 54';
   end if;
   if p_level is null or p_level < 1
-    or p_level > case when v_row in ('A','K') then 4 else 5 end then
+    or p_level > (case when v_row in ('A','K') then 4 else 5 end) then
     raise exception 'رقم الدور غير صحيح';
   end if;
   v_destination := v_row || '-' || lpad(p_position::text, 2, '0')
