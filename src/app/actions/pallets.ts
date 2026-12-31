@@ -862,29 +862,6 @@ export async function movePalletAction(
       .maybeSingle();
     if (occupantError) throw occupantError;
 
-    if (occupant) {
-      if (!options?.replaceOccupied) {
-        return {
-          ok: false,
-          message: `الموقع ${destination} مشغول بالباليت «${occupant.item_name}». هل تريد النقل وحذف الباليت القديم؟`,
-          occupied: {
-            id: occupant.id,
-            itemName: occupant.item_name,
-            location: occupant.location_code,
-          },
-        };
-      }
-
-      if (!hasPermission(user, "inventory.delete")) {
-        return { ok: false, message: "حذف الباليت القديم يتطلب صلاحية حذف المخزون" };
-      }
-      const { error: deleteError } = await supabase
-        .from("pallets")
-        .delete()
-        .eq("id", occupant.id);
-      if (deleteError) throw deleteError;
-    }
-
     const replaceOccupied = Boolean(options?.replaceOccupied);
     if (occupant && !replaceOccupied) {
       return {
