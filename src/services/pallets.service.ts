@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServiceRoleKey } from "@/lib/supabase/env";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
-import { createClient } from "@/lib/supabase/server";
 import { getPalletItems } from "@/lib/pallet-items";
 import { normalizeArabic, todayISO } from "@/lib/utils";
 import type { Database } from "@/types/database.types";
@@ -12,7 +10,6 @@ import type { Paginated } from "@/types/domain";
 import {
   companyNamesById,
   companyNamesByIds,
-  findCompanyIdsBySearch,
   listCompanies,
 } from "./companies.service";
 
@@ -49,7 +46,7 @@ type CompanyNamesInput =
   | null;
 
 async function getPalletsClient() {
-  return getServiceRoleKey() ? createAdminClient() : createClient();
+  return createAdminClient();
 }
 
 function addDays(date: string, days: number): string {
@@ -69,201 +66,169 @@ export async function listPalletsWithCompanies(
   filters: PalletFilters = {},
 ): Promise<PalletsPageData> {
   const pageSize = filters.pageSize ?? PAGE_SIZE;
-  try {
-    const supabase = await getPalletsClient();
-    const page = Math.max(1, filters.page ?? 1);
-    const from = (page - 1) * pageSize;
-    const to = from + pageSize - 1;
+  const supabase = await getPalletsClient();
+  const page = Math.max(1, filters.page ?? 1);
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
 
-    const rawTerm = (filters.q ?? "").trim();
-    const safe = rawTerm.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
-    const normalized = normalizeArabic(safe);
-    const companiesPromise = listCompanies(supabase);
+  const rawTerm = (filters.q ?? "").trim();
+  const safe = rawTerm.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
+  const normalized = normalizeArabic(safe);
+  const companiesPromise = listCompanies(supabase);
 
-    const buildQuery = (applySearch: boolean, companyIds: string[] = []) => {
-      let query = supabase.from("pallets").select("*", { count: "exact" });
+  const buildQuery = () => {
+    let query = supabase.from("pallets").select("*", { count: "exact" });
 
-      if (applySearch && rawTerm) {
-        const conditions = [
-          `search_text.ilike.%${normalized}%`,
-          `location_code.ilike.%${safe.toUpperCase()}%`,
-        ];
-        if (companyIds.length > 0) {
-          conditions.push(`company_id.in.(${companyIds.join(",")})`);
-        }
-        query = query.or(conditions.join(","));
-      }
-
-      if (filters.status && filters.status !== "all") {
-        query = query.eq("status", filters.status);
-      }
-
-      if (filters.companyId && filters.companyId !== "all") {
-        query = query.eq("company_id", filters.companyId);
-      }
-
-      const today = todayISO();
-      switch (filters.expiry ?? "all") {
-        case "expired":
-          query = query.not("expiry_date", "is", null).lt("expiry_date", today);
-          break;
-        case "soon30":
-          query = query
-            .gte("expiry_date", today)
-            .lte("expiry_date", addDays(today, 30));
-          break;
-        case "soon7":
-          query = query
-            .gte("expiry_date", today)
-            .lte("expiry_date", addDays(today, 7));
-          break;
-        case "none":
-          query = query.is("expiry_date", null);
-          break;
-        default:
-          break;
-      }
-
-      switch (filters.sort ?? "location_asc") {
-        case "location_desc":
-          query = query
-            .order("row_code", { ascending: false })
-            .order("position_number", { ascending: false })
-            .order("level_number", { ascending: false });
-          break;
-        case "expiry_asc":
-          query = query
-            .order("expiry_date", { ascending: true, nullsFirst: false })
-            .order("location_code", { ascending: true });
-          break;
-        case "expiry_desc":
-          query = query
-            .order("expiry_date", { ascending: false, nullsFirst: false })
-            .order("location_code", { ascending: true });
-          break;
-        case "updated_desc":
-          query = query.order("updated_at", { ascending: false });
-          break;
-        case "item_asc":
-          query = query
-            .order("item_name", { ascending: true })
-            .order("location_code", { ascending: true });
-          break;
-        default:
-          query = query
-            .order("row_code", { ascending: true })
-            .order("position_number", { ascending: true })
-            .order("level_number", { ascending: true });
-          break;
-      }
-
-      return query.order("id", { ascending: true });
-    };
-
-    if (rawTerm) {
-      const [data, companyIds, companies] = await Promise.all([
-        fetchAllRows((pageFrom, pageTo) =>
-          buildQuery(false).range(pageFrom, pageTo),
-        ),
-        findCompanyIdsBySearch(supabase, safe),
-        companiesPromise,
-      ]);
-      const names = new Map(
-        companies.map((company) => [company.id, company.name]),
-      );
-      const companyIdSet = new Set(companyIds);
-      const upperTerm = safe.toUpperCase();
-      const allRows: Pallet[] = data.map((row) => ({
-        ...row,
-        company_name: row.company_id
-          ? names.get(row.company_id) ?? null
-          : null,
-      }));
-      const filtered = allRows.filter((row) => {
-        const locationMatch = row.location_code.toUpperCase().includes(upperTerm);
-        const companyMatch =
-          (row.company_name !== null &&
-            normalizeArabic(row.company_name).includes(normalized)) ||
-          (row.company_id !== null && companyIdSet.has(row.company_id));
-        const itemsMatch = getPalletItems(row).some(
-          (item) =>
-            normalizeArabic(item.item_name).includes(normalized) ||
-            normalizeArabic(item.batch_code ?? "").includes(normalized),
-        );
-        const legacyMatch =
-          normalizeArabic(row.item_name).includes(normalized) ||
-          normalizeArabic(row.batch_code ?? "").includes(normalized) ||
-          normalizeArabic(row.search_text ?? "").includes(normalized);
-        return locationMatch || companyMatch || itemsMatch || legacyMatch;
-      });
-      const total = filtered.length;
-      const pageCount = Math.max(1, Math.ceil(total / pageSize));
-      const safePage = Math.min(page, pageCount);
-      const pageFrom = (safePage - 1) * pageSize;
-      return {
-        result: {
-          rows: filtered.slice(pageFrom, pageFrom + pageSize),
-          total,
-          page: safePage,
-          pageSize,
-          pageCount,
-        },
-        companies,
-      };
+    if (filters.status && filters.status !== "all") {
+      query = query.eq("status", filters.status);
     }
 
-    const [response, companies] = await Promise.all([
-      buildQuery(true).range(from, to),
+    if (filters.companyId && filters.companyId !== "all") {
+      query = query.eq("company_id", filters.companyId);
+    }
+
+    const today = todayISO();
+    switch (filters.expiry ?? "all") {
+      case "expired":
+        query = query.not("expiry_date", "is", null).lt("expiry_date", today);
+        break;
+      case "soon30":
+        query = query
+          .gte("expiry_date", today)
+          .lte("expiry_date", addDays(today, 30));
+        break;
+      case "soon7":
+        query = query
+          .gte("expiry_date", today)
+          .lte("expiry_date", addDays(today, 7));
+        break;
+      case "none":
+        query = query.is("expiry_date", null);
+        break;
+      default:
+        break;
+    }
+
+    switch (filters.sort ?? "location_asc") {
+      case "location_desc":
+        query = query
+          .order("row_code", { ascending: false })
+          .order("position_number", { ascending: false })
+          .order("level_number", { ascending: false });
+        break;
+      case "expiry_asc":
+        query = query
+          .order("expiry_date", { ascending: true, nullsFirst: false })
+          .order("location_code", { ascending: true });
+        break;
+      case "expiry_desc":
+        query = query
+          .order("expiry_date", { ascending: false, nullsFirst: false })
+          .order("location_code", { ascending: true });
+        break;
+      case "updated_desc":
+        query = query.order("updated_at", { ascending: false });
+        break;
+      case "item_asc":
+        query = query
+          .order("item_name", { ascending: true })
+          .order("location_code", { ascending: true });
+        break;
+      default:
+        query = query
+          .order("row_code", { ascending: true })
+          .order("position_number", { ascending: true })
+          .order("level_number", { ascending: true });
+        break;
+    }
+
+    return query.order("id", { ascending: true });
+  };
+
+  if (rawTerm) {
+    const [data, companies] = await Promise.all([
+      fetchAllRows((pageFrom, pageTo) =>
+        buildQuery().range(pageFrom, pageTo),
+      ),
       companiesPromise,
     ]);
-    const { data, error, count } = response;
-    if (error) {
-      console.warn("listPallets query error:", error);
-      return {
-        result: { rows: [], total: 0, page: 1, pageSize, pageCount: 1 },
-        companies,
-      };
-    }
-
     const names = new Map(
       companies.map((company) => [company.id, company.name]),
     );
-    const total = count ?? 0;
-    const pageCount = Math.max(1, Math.ceil(total / pageSize));
-    let safePage = page;
-    let dataRows = data ?? [];
-    if (total > 0 && page > pageCount) {
-      safePage = pageCount;
-      const clampedFrom = (safePage - 1) * pageSize;
-      const clamped = await buildQuery(true).range(
-        clampedFrom,
-        clampedFrom + pageSize - 1,
-      );
-      if (!clamped.error) dataRows = clamped.data ?? [];
-    }
-
-    const rows: Pallet[] = dataRows.map((row) => ({
+    const upperTerm = safe.toUpperCase();
+    const allRows: Pallet[] = data.map((row) => ({
       ...row,
-      company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+      company_name: row.company_id
+        ? names.get(row.company_id) ?? null
+        : null,
     }));
-
-    return {
-      result: { rows, total, page: safePage, pageSize, pageCount },
-      companies,
-    };
-  } catch (err) {
-    console.warn("listPallets error:", err);
+    const filtered = allRows.filter((row) => {
+      if (!safe || !normalized) return false;
+      const locationMatch = row.location_code.toUpperCase().includes(upperTerm);
+      const companyMatch =
+        row.company_name !== null &&
+        normalizeArabic(row.company_name).includes(normalized);
+      const itemsMatch = getPalletItems(row).some(
+        (item) =>
+          normalizeArabic(item.item_name).includes(normalized) ||
+          normalizeArabic(item.batch_code ?? "").includes(normalized),
+      );
+      const legacyMatch =
+        normalizeArabic(row.item_name).includes(normalized) ||
+        normalizeArabic(row.batch_code ?? "").includes(normalized) ||
+        normalizeArabic(row.search_text ?? "").includes(normalized);
+      return locationMatch || companyMatch || itemsMatch || legacyMatch;
+    });
+    const total = filtered.length;
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    const safePage = Math.min(page, pageCount);
+    const pageFrom = (safePage - 1) * pageSize;
     return {
       result: {
-        rows: [],
-        total: 0,
-        page: 1,
+        rows: filtered.slice(pageFrom, pageFrom + pageSize),
+        total,
+        page: safePage,
         pageSize,
-        pageCount: 1,
+        pageCount,
       },
-      companies: [],
+      companies,
     };
   }
+
+  const [response, companies] = await Promise.all([
+    buildQuery().range(from, to),
+    companiesPromise,
+  ]);
+  const { data, error, count } = response;
+  if (error) throw error;
+
+  const names = new Map(
+    companies.map((company) => [company.id, company.name]),
+  );
+  const total = count ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  let safePage = page;
+  let dataRows = data ?? [];
+  if (total > 0 && page > pageCount) {
+    safePage = pageCount;
+    const clampedFrom = (safePage - 1) * pageSize;
+    const clamped = await buildQuery().range(
+      clampedFrom,
+      clampedFrom + pageSize - 1,
+    );
+    if (clamped.error) throw clamped.error;
+    dataRows = clamped.data ?? [];
+  }
+
+  const rows: Pallet[] = dataRows.map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
+
+  return {
+    result: { rows, total, page: safePage, pageSize, pageCount },
+    companies,
+  };
 }
 
 function fetchAllPalletRows(supabase: DbClient) {
@@ -298,85 +263,71 @@ export async function listAllPallets(
   client?: DbClient,
   companyNames?: CompanyNamesInput,
 ): Promise<Pallet[]> {
-  try {
-    const supabase = client ?? (await getPalletsClient());
-    return await loadAllPallets(supabase, companyNames);
-  } catch {
-    return [];
-  }
+  const supabase = client ?? (await getPalletsClient());
+  return loadAllPallets(supabase, companyNames);
 }
 
 export async function listAllPalletsWithCompanies(): Promise<{
   pallets: Pallet[];
   companies: Company[];
 }> {
-  try {
-    const supabase = await getPalletsClient();
-    const rowsPromise = fetchAllPalletRows(supabase);
-    const companiesPromise = listCompanies(supabase);
-    const [data, companies] = await Promise.all([rowsPromise, companiesPromise]);
-    const names = new Map(
-      companies.map((company) => [company.id, company.name]),
-    );
-    return {
-      pallets: data.map((row) => ({
-        ...row,
-        company_name: row.company_id ? names.get(row.company_id) ?? null : null,
-      })),
-      companies,
-    };
-  } catch {
-    return { pallets: [], companies: [] };
-  }
+  const supabase = await getPalletsClient();
+  const rowsPromise = fetchAllPalletRows(supabase);
+  const companiesPromise = listCompanies(supabase);
+  const [data, companies] = await Promise.all([rowsPromise, companiesPromise]);
+  const names = new Map(
+    companies.map((company) => [company.id, company.name]),
+  );
+  return {
+    pallets: data.map((row) => ({
+      ...row,
+      company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+    })),
+    companies,
+  };
 }
 
 export async function getPalletByLocation(
   location: string,
 ): Promise<Pallet | null> {
-  try {
-    const supabase = await getPalletsClient();
-    const { data, error } = await supabase
-      .from("pallets")
-      .select("*")
-      .eq("location_code", location)
-      .maybeSingle();
+  const supabase = await getPalletsClient();
+  const { data, error } = await supabase
+    .from("pallets")
+    .select("*")
+    .eq("location_code", location)
+    .maybeSingle();
 
-    if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
 
-    const names = await companyNamesByIds(supabase, [data.company_id]);
-    return {
-      ...data,
-      company_name: data.company_id ? names.get(data.company_id) ?? null : null,
-    };
-  } catch {
-    return null;
-  }
+  const names = await companyNamesByIds(supabase, [data.company_id]);
+  return {
+    ...data,
+    company_name: data.company_id ? names.get(data.company_id) ?? null : null,
+  };
 }
 
 export async function getExpiringPallets(limit = 8): Promise<Pallet[]> {
-  try {
-    const supabase = await getPalletsClient();
-    const today = todayISO();
-    const { data, error } = await supabase
-      .from("pallets")
-      .select("*")
-      .not("expiry_date", "is", null)
-      .lte("expiry_date", addDays(today, 30))
-      .order("expiry_date", { ascending: true })
-      .limit(limit);
+  const supabase = await getPalletsClient();
+  const today = todayISO();
+  const { data, error } = await supabase
+    .from("pallets")
+    .select("*")
+    .not("expiry_date", "is", null)
+    .lte("expiry_date", addDays(today, 30))
+    .order("expiry_date", { ascending: true })
+    .limit(limit);
 
-    if (error || !data || data.length === 0) return [];
-    const names = await companyNamesByIds(
-      supabase,
-      data.map((row) => row.company_id),
-    );
-    return data.map((row) => ({
-      ...row,
-      company_name: row.company_id ? names.get(row.company_id) ?? null : null,
-    }));
-  } catch {
-    return [];
-  }
+  if (error) throw error;
+  if (!data || data.length === 0) return [];
+  const names = await companyNamesByIds(
+    supabase,
+    data.map((row) => row.company_id),
+  );
+  return data.map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
 }
 
 export async function getPalletIndexForWarnings(): Promise<
@@ -390,18 +341,14 @@ export async function getPalletIndexForWarnings(): Promise<
     status: PalletStatus;
   }[]
 > {
-  try {
-    const supabase = await getPalletsClient();
-    return await fetchAllRows((from, to) =>
-      supabase
-        .from("pallets")
-        .select(
-          "id, location_code, company_id, item_name, batch_code, quantity, status",
-        )
-        .order("location_code", { ascending: true })
-        .range(from, to),
-    );
-  } catch {
-    return [];
-  }
+  const supabase = await getPalletsClient();
+  return fetchAllRows((from, to) =>
+    supabase
+      .from("pallets")
+      .select(
+        "id, location_code, company_id, item_name, batch_code, quantity, status",
+      )
+      .order("location_code", { ascending: true })
+      .range(from, to),
+  );
 }

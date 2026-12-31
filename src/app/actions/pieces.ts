@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getActionUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { revalidatePieces } from "@/lib/revalidate";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDbError } from "@/lib/utils";
 import { pieceSchema } from "@/lib/validations/piece";
 import type { ActionResult } from "@/types/domain";
@@ -48,7 +48,7 @@ export async function savePieceAction(
   }
 
   try {
-    const supabase = await createClient();
+    const supabase = await createAdminClient();
     const input = parsed.data;
     const companyId = await resolveCompanyId(supabase, input.company_name);
 
@@ -93,8 +93,10 @@ export async function savePieceAction(
         batchCode: input.batch_code,
         companyName: input.company_name,
       });
-    } catch {
-      // The piece is already saved; the duplicate hint is best-effort.
+    } catch (error) {
+      console.warn("palletWarning check failed after saving piece:", error);
+      warning =
+        "تم حفظ القطعة، لكن تعذر التحقق من وجودها في الباليتات. راجع المخزون يدوياً.";
     }
 
     revalidatePieces();
@@ -119,7 +121,7 @@ export async function deletePieceAction(id: string): Promise<ActionResult> {
   if (!parsed.success) return { ok: false, message: "معرف القطعة غير صحيح" };
 
   try {
-    const supabase = await createClient();
+    const supabase = await createAdminClient();
     const { error } = await supabase.from("pieces").delete().eq("id", id);
     if (error) throw error;
     revalidatePieces();
@@ -133,24 +135,46 @@ export async function checkPiecePalletWarning(input: {
   itemName: string;
   batchCode?: string;
   companyName?: string;
-}) {
+}): Promise<{ matches: PalletMatch[]; error: string | null }> {
   const user = await getActionUser();
   if (
     !user ||
     (!hasPermission(user, "materials.create") &&
       !hasPermission(user, "materials.edit"))
   ) {
-    return { matches: [] as PalletMatch[] };
+    return { matches: [], error: null };
   }
   try {
-    return { matches: await findPalletMatches(input) };
-  } catch {
-    return { matches: [] as PalletMatch[] };
+    return { matches: await findPalletMatches(input), error: null };
+  } catch (error) {
+    console.warn("checkPiecePalletWarning failed:", error);
+    return {
+      matches: [],
+      error: "تعذر التحقق من وجود المادة في الباليتات. حاول مرة أخرى.",
+    };
   }
 }
 
-export async function getPiecesCountForCompany(companyId: string) {
+export async function getPiecesCountForCompany(
+  companyId: string,
+): Promise<ActionResult<{ count: number }>> {
   const user = await getActionUser();
-  if (!user || !hasPermission(user, "materials.view")) return 0;
-  return countPiecesForCompany(companyId);
+  if (!user || !hasPermission(user, "materials.view")) {
+    return { ok: false, message: "ليس لديك صلاحية عرض القطع" };
+  }
+  const parsed = z.string().uuid().safeParse(companyId);
+  if (!parsed.success) {
+    return { ok: false, message: "معرف الشركة غير صحيح" };
+  }
+  try {
+    return {
+      ok: true,
+      data: { count: await countPiecesForCompany(parsed.data) },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: formatDbError(error, "تعذر عد قطع الشركة"),
+    };
+  }
 }

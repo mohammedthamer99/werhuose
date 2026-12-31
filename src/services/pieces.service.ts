@@ -1,9 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAGE_SIZE } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServiceRoleKey } from "@/lib/supabase/env";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
-import { createClient } from "@/lib/supabase/server";
 import {
   findPalletMatchesWithClient,
   type PalletMatch,
@@ -28,7 +26,7 @@ type CompanyNamesInput =
   | null;
 
 async function getPiecesClient() {
-  return getServiceRoleKey() ? createAdminClient() : createClient();
+  return createAdminClient();
 }
 
 export type PieceFilters = {
@@ -54,94 +52,84 @@ export async function listPiecesWithCompanies(
   filters: PieceFilters = {},
 ): Promise<PiecesPageData> {
   const pageSize = filters.pageSize ?? PAGE_SIZE;
-  try {
-    const supabase = await getPiecesClient();
-    const page = Math.max(1, filters.page ?? 1);
-    const from = (page - 1) * pageSize;
-    const to = from + pageSize - 1;
+  const supabase = await getPiecesClient();
+  const page = Math.max(1, filters.page ?? 1);
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
 
-    const rawTerm = (filters.q ?? "").trim();
-    const safe = rawTerm.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
-    const normalized = normalizeArabic(safe);
-    const companiesPromise = listCompanies(supabase);
-    const companyIds = rawTerm
+  const rawTerm = (filters.q ?? "").trim();
+  const safe = rawTerm.replace(/[%,()"'\\]/g, " ").trim().slice(0, 60);
+  const normalized = normalizeArabic(safe);
+  const companiesPromise = listCompanies(supabase);
+  const validSearch = Boolean(safe && normalized);
+  if (rawTerm && !validSearch) {
+    return {
+      result: { rows: [], total: 0, page: 1, pageSize, pageCount: 1 },
+      companies: await companiesPromise,
+    };
+  }
+  const companyIds =
+    rawTerm && validSearch
       ? await findCompanyIdsBySearch(supabase, safe)
       : [];
 
-    const buildQuery = () => {
-      let query = supabase.from("pieces").select("*", { count: "exact" });
+  const buildQuery = () => {
+    let query = supabase.from("pieces").select("*", { count: "exact" });
 
-      if (rawTerm) {
-        const conditions = [
-          `search_text.ilike.%${normalized}%`,
-          `storage_location.ilike.%${safe}%`,
-        ];
-        if (companyIds.length > 0) {
-          conditions.push(`company_id.in.(${companyIds.join(",")})`);
-        }
-        query = query.or(conditions.join(","));
+    if (rawTerm) {
+      const conditions = [
+        `search_text.ilike.%${normalized}%`,
+        `storage_location.ilike.%${safe}%`,
+      ];
+      if (companyIds.length > 0) {
+        conditions.push(`company_id.in.(${companyIds.join(",")})`);
       }
-
-      if (filters.companyId && filters.companyId !== "all") {
-        query = query.eq("company_id", filters.companyId);
-      }
-
-      return query
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: false });
-    };
-
-    const [response, companies] = await Promise.all([
-      buildQuery().range(from, to),
-      companiesPromise,
-    ]);
-    const { data, error, count } = response;
-
-    if (error) {
-      return {
-        result: { rows: [], total: 0, page: 1, pageSize, pageCount: 1 },
-        companies,
-      };
+      query = query.or(conditions.join(","));
     }
 
-    const names = new Map(
-      companies.map((company) => [company.id, company.name]),
+    if (filters.companyId && filters.companyId !== "all") {
+      query = query.eq("company_id", filters.companyId);
+    }
+
+    return query
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: false });
+  };
+
+  const [response, companies] = await Promise.all([
+    buildQuery().range(from, to),
+    companiesPromise,
+  ]);
+  const { data, error, count } = response;
+  if (error) throw error;
+
+  const names = new Map(
+    companies.map((company) => [company.id, company.name]),
+  );
+  const total = count ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  let safePage = page;
+  let dataRows = data ?? [];
+  if (total > 0 && page > pageCount) {
+    safePage = pageCount;
+    const clampedFrom = (safePage - 1) * pageSize;
+    const clamped = await buildQuery().range(
+      clampedFrom,
+      clampedFrom + pageSize - 1,
     );
-    const total = count ?? 0;
-    const pageCount = Math.max(1, Math.ceil(total / pageSize));
-    let safePage = page;
-    let dataRows = data ?? [];
-    if (total > 0 && page > pageCount) {
-      safePage = pageCount;
-      const clampedFrom = (safePage - 1) * pageSize;
-      const clamped = await buildQuery().range(
-        clampedFrom,
-        clampedFrom + pageSize - 1,
-      );
-      if (!clamped.error) dataRows = clamped.data ?? [];
-    }
-
-    const rows: Piece[] = dataRows.map((row) => ({
-      ...row,
-      company_name: row.company_id ? names.get(row.company_id) ?? null : null,
-    }));
-
-    return {
-      result: { rows, total, page: safePage, pageSize, pageCount },
-      companies,
-    };
-  } catch {
-    return {
-      result: {
-        rows: [],
-        total: 0,
-        page: 1,
-        pageSize,
-        pageCount: 1,
-      },
-      companies: [],
-    };
+    if (clamped.error) throw clamped.error;
+    dataRows = clamped.data ?? [];
   }
+
+  const rows: Piece[] = dataRows.map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
+
+  return {
+    result: { rows, total, page: safePage, pageSize, pageCount },
+    companies,
+  };
 }
 
 function fetchAllPieceRows(supabase: DbClient) {
@@ -175,58 +163,47 @@ export async function listAllPieces(
   client?: DbClient,
   companyNames?: CompanyNamesInput,
 ): Promise<Piece[]> {
-  try {
-    const supabase = client ?? (await getPiecesClient());
-    return await loadAllPieces(supabase, companyNames);
-  } catch {
-    return [];
-  }
+  const supabase = client ?? (await getPiecesClient());
+  return loadAllPieces(supabase, companyNames);
 }
 
 export async function getExpiringPieces(limit = 5): Promise<Piece[]> {
-  try {
-    const supabase = await getPiecesClient();
-    const today = todayISO();
-    const date = new Date(`${today}T00:00:00`);
-    date.setDate(date.getDate() + 30);
-    const limitDate = date.toISOString().slice(0, 10);
+  const supabase = await getPiecesClient();
+  const today = todayISO();
+  const date = new Date(`${today}T00:00:00`);
+  date.setDate(date.getDate() + 30);
+  const limitDate = date.toISOString().slice(0, 10);
 
-    const { data, error } = await supabase
-      .from("pieces")
-      .select("*")
-      .not("expiry_date", "is", null)
-      .lte("expiry_date", limitDate)
-      .order("expiry_date", { ascending: true })
-      .limit(limit);
+  const { data, error } = await supabase
+    .from("pieces")
+    .select("*")
+    .not("expiry_date", "is", null)
+    .lte("expiry_date", limitDate)
+    .order("expiry_date", { ascending: true })
+    .limit(limit);
 
-    if (error || !data || data.length === 0) return [];
-    const names = await companyNamesByIds(
-      supabase,
-      data.map((row) => row.company_id),
-    );
-    return data.map((row) => ({
-      ...row,
-      company_name: row.company_id ? names.get(row.company_id) ?? null : null,
-    }));
-  } catch {
-    return [];
-  }
+  if (error) throw error;
+  if (!data || data.length === 0) return [];
+  const names = await companyNamesByIds(
+    supabase,
+    data.map((row) => row.company_id),
+  );
+  return data.map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
 }
 
 export async function countPiecesForCompany(
   companyId: string,
 ): Promise<number> {
-  try {
-    const supabase = await getPiecesClient();
-    const { count, error } = await supabase
-      .from("pieces")
-      .select("id", { count: "exact", head: true })
-      .eq("company_id", companyId);
-    if (error) return 0;
-    return count ?? 0;
-  } catch {
-    return 0;
-  }
+  const supabase = await getPiecesClient();
+  const { count, error } = await supabase
+    .from("pieces")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId);
+  if (error) throw error;
+  return count ?? 0;
 }
 
 export async function findPalletMatches(input: {
@@ -234,10 +211,6 @@ export async function findPalletMatches(input: {
   batchCode?: string | null;
   companyName?: string | null;
 }): Promise<PalletMatch[]> {
-  try {
-    const supabase = await getPiecesClient();
-    return await findPalletMatchesWithClient(supabase, input);
-  } catch {
-    return [];
-  }
+  const supabase = await getPiecesClient();
+  return findPalletMatchesWithClient(supabase, input);
 }

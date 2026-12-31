@@ -461,15 +461,15 @@ test("findPalletMatches normalizes Arabic text in filters and matches", async ()
   );
 });
 
-test("findPalletMatches handles database errors without throwing", async () => {
+test("findPalletMatches propagates database errors instead of returning misleading empty results", async () => {
   const palletFailure = createFakeClient({
     companies: [COMPANY_A],
     pallets: [],
     palletError: new Error("pallets unavailable"),
   });
-  assert.deepEqual(
-    await runFind(palletFailure.client, { itemName: "شامبو" }),
-    [],
+  await assert.rejects(
+    () => runFind(palletFailure.client, { itemName: "شامبو" }),
+    /pallets unavailable/,
   );
 
   const companyFailure = createFakeClient({
@@ -477,11 +477,29 @@ test("findPalletMatches handles database errors without throwing", async () => {
     pallets: [],
     companyError: new Error("companies unavailable"),
   });
-  assert.deepEqual(
-    await runFind(companyFailure.client, {
-      itemName: "شامبو",
-      companyName: COMPANY_A.name,
-    }),
-    [],
+  await assert.rejects(
+    () =>
+      runFind(companyFailure.client, {
+        itemName: "شامبو",
+        companyName: COMPANY_A.name,
+      }),
+    /companies unavailable/,
+  );
+
+  const namesFailure = createFakeClient({
+    companies: [COMPANY_A],
+    pallets: [
+      makePallet({
+        id: "a-item",
+        location_code: "A-01",
+        item_name: "شامبو",
+        company_id: COMPANY_A.id,
+      }),
+    ],
+    companyError: new Error("company names unavailable"),
+  });
+  await assert.rejects(
+    () => runFind(namesFailure.client, { itemName: "شامبو" }),
+    /company names unavailable/,
   );
 });

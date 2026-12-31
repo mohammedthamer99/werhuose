@@ -46,7 +46,8 @@ export function PieceFormDialog({
   const [matchResult, setMatchResult] = useState<{
     key: string;
     matches: PalletMatch[];
-  }>({ key: "", matches: [] });
+    error: string | null;
+  }>({ key: "", matches: [], error: null });
   const requestRef = useRef(0);
   const {
     register,
@@ -90,10 +91,12 @@ export function PieceFormDialog({
   const item = itemName.trim();
   const company = companyName.trim();
   const queryKey = `${item}\u0000${batch}\u0000${company}`;
-  const matches =
+  const matchState =
     open && (batch || item) && matchResult.key === queryKey
-      ? matchResult.matches
-      : [];
+      ? matchResult
+      : null;
+  const matches = matchState?.matches ?? [];
+  const matchError = matchState?.error ?? null;
 
   useEffect(() => {
     const requestId = requestRef.current + 1;
@@ -108,12 +111,20 @@ export function PieceFormDialog({
       })
         .then((result) => {
           if (requestRef.current === requestId) {
-            setMatchResult({ key: queryKey, matches: result.matches });
+            setMatchResult({
+              key: queryKey,
+              matches: result.matches,
+              error: result.error,
+            });
           }
         })
         .catch(() => {
           if (requestRef.current === requestId) {
-            setMatchResult({ key: queryKey, matches: [] });
+            setMatchResult({
+              key: queryKey,
+              matches: [],
+              error: "تعذر التحقق من وجود المادة في الباليتات. حاول مرة أخرى.",
+            });
           }
         });
     }, 300);
@@ -125,7 +136,7 @@ export function PieceFormDialog({
   }, [open, batch, company, item, queryKey]);
 
   const closeDialog = () => {
-    setMatchResult({ key: "", matches: [] });
+    setMatchResult({ key: "", matches: [], error: null });
     onClose();
   };
 
@@ -221,6 +232,15 @@ export function PieceFormDialog({
             <Input type="date" {...register("expiry_date")} />
           </Field>
         </div>
+
+        {matchError ? (
+          <div
+            role="status"
+            className="rounded-xl border border-danger/30 bg-danger-soft/50 p-3 text-xs font-semibold leading-6 text-danger"
+          >
+            {matchError}
+          </div>
+        ) : null}
 
         {matches.length > 0 ? (
           <div className="rounded-xl border border-warn/30 bg-warn-soft/70 p-3">

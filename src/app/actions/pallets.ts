@@ -6,9 +6,7 @@ import { hasPermission } from "@/lib/permissions";
 import { buildLocation, parseLocation } from "@/lib/locations";
 import { revalidateWarehouse } from "@/lib/revalidate";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServiceRoleKey } from "@/lib/supabase/env";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
-import { createClient } from "@/lib/supabase/server";
 import { formatDbError } from "@/lib/utils";
 import {
   buildPalletMetadata,
@@ -27,10 +25,10 @@ import type { ActionResult } from "@/types/domain";
 import { resolveCompanyId } from "@/services/companies.service";
 
 async function getPalletsClient() {
-  return getServiceRoleKey() ? createAdminClient() : createClient();
+  return createAdminClient();
 }
 
-type PalletsClient = Awaited<ReturnType<typeof createClient>>;
+type PalletsClient = Awaited<ReturnType<typeof createAdminClient>>;
 
 function resolveItems(input: {
   item_name: string;
@@ -151,6 +149,14 @@ async function propagateCartonPacking(
   }
 }
 
+const DUPLICATE_CHECK_FAILED_MESSAGE =
+  "تعذر التحقق من تكرار المواد في الباليتات؛ راجع المخزون يدوياً.";
+
+function duplicateCheckFailure(error: unknown): string {
+  console.warn("duplicateWarning failed:", error);
+  return DUPLICATE_CHECK_FAILED_MESSAGE;
+}
+
 async function duplicateWarning(
   supabase: PalletsClient,
   input: {
@@ -173,7 +179,8 @@ async function duplicateWarning(
   }
   if (input.excludeId) query = query.neq("id", input.excludeId);
 
-  const { data } = await query;
+  const { data, error } = await query;
+  if (error) throw error;
   if (!data || data.length === 0) return null;
 
   const locations = data
@@ -265,7 +272,9 @@ export async function savePalletAction(
     }
 
     const [warning] = await Promise.all([
-      duplicateWarningsForItems(supabase, items, companyId, savedId),
+      duplicateWarningsForItems(supabase, items, companyId, savedId).catch(
+        duplicateCheckFailure,
+      ),
       propagateCartonPackingForItems(supabase, items),
     ]);
 
@@ -401,11 +410,12 @@ export async function savePalletsAction(
       };
     }
 
-    const warning = await duplicateWarningsForItems(
-      supabase,
-      items,
-      companyId,
-    );
+    let warning: string | null;
+    try {
+      warning = await duplicateWarningsForItems(supabase, items, companyId);
+    } catch (error) {
+      warning = duplicateCheckFailure(error);
+    }
 
     const { error } = await supabase.from("pallets").insert(
       free.map((location) => ({
@@ -642,7 +652,7 @@ export async function savePalletBatchAction(
           supabase,
           target.items,
           target.companyId,
-        ),
+        ).catch(duplicateCheckFailure),
       ),
     );
     const warnings = new Set(
@@ -705,6 +715,18 @@ export async function withdrawPalletAction(
 
     if (palletRow) {
       const items = getPalletItems(palletRow);
+      if (items.length === 1) {
+        if (
+          palletRow.quantity !== null &&
+          parsed.data.quantity >= palletRow.quantity &&
+          !hasPermission(user, "inventory.delete")
+        ) {
+          return {
+            ok: false,
+            message: "سحب كامل الكمية يتطلب صلاحية حذف الباليتات",
+          };
+        }
+      }
       if (items.length > 1) {
         const itemIndex = parsed.data.item_index ?? 0;
         const selected = items[itemIndex];
@@ -734,6 +756,12 @@ export async function withdrawPalletAction(
           .filter((item) => item.quantity === null || item.quantity > 0);
 
         if (updatedItems.length === 0) {
+          if (!hasPermission(user, "inventory.delete")) {
+            return {
+              ok: false,
+              message: "سحب كامل الكمية يتطلب صلاحية حذف الباليتات",
+            };
+          }
           const { error } = await supabase
             .from("pallets")
             .delete()
@@ -961,11 +989,12 @@ export async function movePalletAction(
       quantity: selected.quantity,
       source_location: source,
       destination_location: destination,
-      user_id: user.id,
+      user_id: null,
       metadata: {
         status: sourcePallet.status,
         partial: true,
         moved_item: selected.item_name,
+        actor_name: user.full_name,
       },
     });
     if (logError) console.warn("partial move activity log error:", logError);

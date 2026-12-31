@@ -1,19 +1,21 @@
 import { ClipboardCheck, LockKeyhole, ShieldCheck, Warehouse } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { LoginForm } from "@/components/layout/login-form";
 import { getSessionUser } from "@/lib/auth";
+import { isAdminAuthConfigured } from "@/lib/auth/config";
 import { landingPathFor } from "@/lib/permissions";
-import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { APP_NAME } from "@/lib/constants";
 
 export const metadata: Metadata = { title: "تسجيل الدخول" };
 
 export default async function LoginPage() {
+  await connection();
   const user = await getSessionUser();
   if (user) redirect(landingPathFor(user));
 
-  const configured = isSupabaseConfigured();
+  const configured = isAdminAuthConfigured();
 
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-page px-4 py-10">
@@ -42,8 +44,8 @@ export default async function LoginPage() {
               مساحة عمل المستودع
             </h1>
             <p className="mt-3 max-w-xs text-sm leading-7 text-white/80">
-              حسابك يتمتع بصلاحيات محددة مسبقاً من مدير النظام، ولا يظهر لك إلا
-              ما سُمح لك به.
+              هذه المساحة مخصصة لمالك المستودع فقط، ويتم الدخول إليها برمز PIN
+              سري مكوّن من 6 أرقام.
             </p>
           </div>
 
@@ -52,19 +54,19 @@ export default async function LoginPage() {
               <span className="flex size-7 items-center justify-center rounded-lg bg-white/15">
                 <ShieldCheck className="size-4" />
               </span>
-              صلاحيات دقيقة لكل قسم وعملية
+              رمز PIN سري ومخزن بصيغة مشفرة على الخادم
             </li>
             <li className="flex items-center gap-2.5">
               <span className="flex size-7 items-center justify-center rounded-lg bg-white/15">
                 <ClipboardCheck className="size-4" />
               </span>
-              سجل عمليات كامل لكل التغييرات
+              جلسة دخول محمية لمدة 12 ساعة
             </li>
             <li className="flex items-center gap-2.5">
               <span className="flex size-7 items-center justify-center rounded-lg bg-white/15">
                 <LockKeyhole className="size-4" />
               </span>
-              جلسات محمية ولا يوجد تسجيل ذاتي
+              حماية ضد المحاولات المتكررة
             </li>
           </ul>
         </section>
@@ -83,7 +85,7 @@ export default async function LoginPage() {
           <div className="mb-6">
             <h2 className="text-xl font-extrabold text-ink">تسجيل الدخول</h2>
             <p className="mt-1 text-xs leading-6 text-muted">
-              أدخل اسم المستخدم وكلمة المرور الخاصين بحسابك.
+              أدخل رمز PIN المكوّن من 6 أرقام للدخول إلى لوحة التحكم.
             </p>
           </div>
 
@@ -92,11 +94,11 @@ export default async function LoginPage() {
               role="alert"
               className="mb-4 rounded-xl border border-warn/25 bg-warn-soft px-3 py-2.5 text-xs font-medium leading-5 text-warn"
             >
-              لم يتم إعداد اتصال Supabase بعد. أضف بيانات الاتصال في ملف
+              لم يتم إعداد بيانات الدخول بعد. تأكد من وجود
               <span className="mx-1 font-mono" dir="ltr">
-                .env.local
+                ADMIN_PIN_HASH
               </span>
-              ثم أعد تشغيل الخدمة.
+              وبيانات اتصال Supabase على الخادم، ثم أعد تشغيل الخدمة.
             </div>
           ) : null}
 

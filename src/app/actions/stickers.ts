@@ -5,8 +5,6 @@ import { getActionUser } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { revalidateStickers } from "@/lib/revalidate";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServiceRoleKey } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
 import {
   stickerEmployeeSchema,
   stickerEmployeeUpdateSchema,
@@ -16,10 +14,10 @@ import {
 import { formatDbError, todayISO } from "@/lib/utils";
 import type { ActionResult, SessionUser } from "@/types/domain";
 
-type Supabase = Awaited<ReturnType<typeof createClient>>;
+type Supabase = Awaited<ReturnType<typeof createAdminClient>>;
 
 async function getStickersClient() {
-  return getServiceRoleKey() ? createAdminClient() : createClient();
+  return createAdminClient();
 }
 
 const idSchema = z.string().uuid();
@@ -227,6 +225,20 @@ export async function updateStickerProductionRecordAction(
 
   try {
     const supabase = await getStickersClient();
+    const { data: existingRecord, error: existingRecordError } = await supabase
+      .from("sticker_production_records")
+      .select("production_date")
+      .eq("id", parsed.data.id)
+      .maybeSingle();
+    if (existingRecordError) throw existingRecordError;
+    if (!existingRecord) return { ok: false, message: "سجل الإنتاج غير موجود" };
+    if (
+      existingRecord.production_date !== todayISO() &&
+      !hasPermission(user, "stickers.history")
+    ) {
+      return { ok: false, message: "تعديل سجل تاريخ سابق يتطلب صلاحية السجلات السابقة" };
+    }
+
     const { data: employee, error: employeeError } = await supabase
       .from("sticker_employees")
       .select("id")
@@ -290,6 +302,23 @@ export async function deleteStickerProductionRecordAction(
 
   try {
     const supabase = await getStickersClient();
+    const { data: existingRecord, error: existingRecordError } = await supabase
+      .from("sticker_production_records")
+      .select("production_date")
+      .eq("id", parsedId.data)
+      .maybeSingle();
+    if (existingRecordError) throw existingRecordError;
+    if (
+      existingRecord &&
+      existingRecord.production_date !== todayISO() &&
+      !hasPermission(user, "stickers.history")
+    ) {
+      return {
+        ok: false,
+        message: "حذف سجل تاريخ سابق يتطلب صلاحية السجلات السابقة",
+      };
+    }
+
     const { data, error } = await supabase
       .from("sticker_production_records")
       .delete()

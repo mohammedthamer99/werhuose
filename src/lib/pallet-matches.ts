@@ -51,21 +51,13 @@ function resolveCompanyIds(
 async function loadCompanyDirectory(
   supabase: SupabaseClient<Database>,
 ): Promise<CompanyNameRow[]> {
-  let pageError: unknown = null;
-  const companies = await fetchAllRows<CompanyNameRow>((from, to) =>
-    Promise.resolve(
-      supabase
-        .from("companies")
-        .select("id, name")
-        .order("id", { ascending: true })
-        .range(from, to),
-    ).then((response) => {
-      pageError = response.error ?? null;
-      return response;
-    }),
+  return fetchAllRows<CompanyNameRow>((from, to) =>
+    supabase
+      .from("companies")
+      .select("id, name")
+      .order("id", { ascending: true })
+      .range(from, to),
   );
-  if (pageError) throw pageError;
-  return companies;
 }
 
 async function loadCompanyNames(
@@ -89,97 +81,88 @@ export async function findPalletMatchesWithClient(
     companyName?: string | null;
   },
 ): Promise<PalletMatch[]> {
-  try {
-    const batch = (input.batchCode ?? "").trim();
-    const item = (input.itemName ?? "").trim();
-    const companyName = (input.companyName ?? "").trim();
-    if (!batch && !item) return [];
+  const batch = (input.batchCode ?? "").trim();
+  const item = (input.itemName ?? "").trim();
+  const companyName = (input.companyName ?? "").trim();
+  if (!batch && !item) return [];
 
-    const term = batch || item;
-    const rawSafe = safeSearchTerm(term);
-    const normalized = normalizeArabic(rawSafe);
-    if (!rawSafe || !normalized) return [];
+  const term = batch || item;
+  const rawSafe = safeSearchTerm(term);
+  const normalized = normalizeArabic(rawSafe);
+  if (!rawSafe || !normalized) return [];
 
-    const batchNorm = normalizeArabic(batch);
-    const itemNorm = normalizeArabic(item);
-    const companyNorm = normalizeArabic(companyName);
-    if (companyName && !companyNorm) return [];
+  const batchNorm = normalizeArabic(batch);
+  const itemNorm = normalizeArabic(item);
+  const companyNorm = normalizeArabic(companyName);
+  if (companyName && !companyNorm) return [];
 
-    let companyIds: string[] | null = null;
-    let directory: CompanyNameRow[] = [];
-    if (companyName) {
-      directory = await loadCompanyDirectory(supabase);
-      companyIds = resolveCompanyIds(directory, companyName, companyNorm);
-      if (companyIds.length === 0) return [];
+  let companyIds: string[] | null = null;
+  let directory: CompanyNameRow[] = [];
+  if (companyName) {
+    directory = await loadCompanyDirectory(supabase);
+    companyIds = resolveCompanyIds(directory, companyName, companyNorm);
+    if (companyIds.length === 0) return [];
+  }
+
+  const buildQuery = () => {
+    let query = supabase
+      .from("pallets")
+      .select(PALLET_MATCH_COLUMNS);
+
+    if (companyIds) {
+      query = query.in("company_id", companyIds);
     }
 
-    const buildQuery = () => {
-      let query = supabase
-        .from("pallets")
-        .select(PALLET_MATCH_COLUMNS);
+    if (batch) {
+      query = query.or(
+        `search_text.ilike.%${normalized}%,batch_code.ilike.%${rawSafe}%`,
+      );
+    } else {
+      query = query.or(
+        `search_text.ilike.%${normalized}%,item_name.ilike.%${rawSafe}%`,
+      );
+    }
 
+    return query
+      .order("location_code", { ascending: true })
+      .order("id", { ascending: true });
+  };
+
+  const rows = await fetchAllRows<PalletMatchRow>((from, to) =>
+    buildQuery().range(from, to),
+  );
+
+  const matched = rows
+    .filter((row) => {
       if (companyIds) {
-        query = query.in("company_id", companyIds);
+        if (!row.company_id || !companyIds.includes(row.company_id)) {
+          return false;
+        }
       }
-
       if (batch) {
-        query = query.or(
-          `search_text.ilike.%${normalized}%,batch_code.ilike.%${rawSafe}%`,
-        );
-      } else {
-        query = query.or(
-          `search_text.ilike.%${normalized}%,item_name.ilike.%${rawSafe}%`,
-        );
+        return normalizeArabic(row.batch_code) === batchNorm;
       }
+      return Boolean(item) && normalizeArabic(row.item_name) === itemNorm;
+    })
+    .slice(0, MAX_MATCHES);
 
-      return query
-        .order("location_code", { ascending: true })
-        .order("id", { ascending: true });
-    };
+  if (matched.length === 0) return [];
 
-    let pageError: unknown = null;
-    const rows = await fetchAllRows<PalletMatchRow>((from, to) =>
-      Promise.resolve(buildQuery().range(from, to)).then((response) => {
-        pageError = response.error ?? null;
-        return response;
-      }),
-    );
-    if (pageError) throw pageError;
-
-    const matched = rows
-      .filter((row) => {
-        if (companyIds) {
-          if (!row.company_id || !companyIds.includes(row.company_id)) {
-            return false;
-          }
-        }
-        if (batch) {
-          return normalizeArabic(row.batch_code) === batchNorm;
-        }
-        return Boolean(item) && normalizeArabic(row.item_name) === itemNorm;
-      })
-      .slice(0, MAX_MATCHES);
-
-    if (matched.length === 0) return [];
-
-    const names = companyName
-      ? new Map(directory.map((company) => [company.id, company.name]))
-      : await loadCompanyNames(
-          supabase,
-          Array.from(
-            new Set(
-              matched
-                .map((row) => row.company_id)
-                .filter((id): id is string => Boolean(id)),
-            ),
+  const names = companyName
+    ? new Map(directory.map((company) => [company.id, company.name]))
+    : await loadCompanyNames(
+        supabase,
+        Array.from(
+          new Set(
+            matched
+              .map((row) => row.company_id)
+              .filter((id): id is string => Boolean(id)),
           ),
-        );
+        ),
+      );
 
-    return matched.map((row) => ({
-      ...row,
-      company_name: row.company_id ? names.get(row.company_id) ?? null : null,
-    }));
-  } catch {
-    return [];
-  }
+  return matched.map((row) => ({
+    ...row,
+    company_name: row.company_id ? names.get(row.company_id) ?? null : null,
+  }));
 }

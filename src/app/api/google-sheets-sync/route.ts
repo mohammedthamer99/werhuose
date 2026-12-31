@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import { getSessionUser } from "@/lib/auth";
+import { isTrustedRequestOrigin } from "@/lib/auth/http";
 import { hasAnyPermission } from "@/lib/permissions";
 import { buildInventoryRows } from "@/services/reports.service";
 
@@ -35,7 +36,14 @@ type ColorRequest = {
   color: { r: number; g: number; b: number };
 };
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (!isTrustedRequestOrigin(request.headers)) {
+    return new Response(
+      JSON.stringify({ ok: false, message: "طلب غير موثوق" }),
+      { status: 403, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
   const user = await getSessionUser();
   if (!user) {
     return new Response(

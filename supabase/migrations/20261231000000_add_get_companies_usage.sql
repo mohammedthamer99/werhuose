@@ -128,5 +128,5 @@ begin
 end;
 $$;
 
-revoke all on function public.get_companies_usage() from public;
+revoke all on function public.get_companies_usage() from public, anon;
 grant execute on function public.get_companies_usage() to authenticated, service_role;

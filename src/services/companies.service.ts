@@ -1,32 +1,25 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getServiceRoleKey } from "@/lib/supabase/env";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
-import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database.types";
 import type { Company } from "@/types/domain";
 
 type DbClient = SupabaseClient<Database>;
 
 async function getCompaniesClient() {
-  return getServiceRoleKey() ? createAdminClient() : createClient();
+  return createAdminClient();
 }
 
 export async function listCompanies(adminClient?: DbClient): Promise<Company[]> {
-  try {
-    const supabase = adminClient ?? (await getCompaniesClient());
-    const companies = await fetchAllRows((from, to) =>
-      supabase
-        .from("companies")
-        .select("id, name, created_at, updated_at")
-        .order("name", { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to),
-    );
-    return companies;
-  } catch {
-    return [];
-  }
+  const supabase = adminClient ?? (await getCompaniesClient());
+  return fetchAllRows((from, to) =>
+    supabase
+      .from("companies")
+      .select("id, name, created_at, updated_at")
+      .order("name", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
 }
 
 export type CompanyUsage = Company & {
@@ -52,17 +45,6 @@ export type CompaniesTotals = {
 export type CompaniesOverview = {
   rows: CompanyUsage[];
   totals: CompaniesTotals;
-};
-
-const EMPTY_TOTALS: CompaniesTotals = {
-  companies: 0,
-  pallets: 0,
-  pieces: 0,
-  pallets_quantity: 0,
-  pieces_quantity: 0,
-  total_quantity: 0,
-  unassigned_pallets: 0,
-  unassigned_pieces: 0,
 };
 
 function toNumber(value: unknown): number {
@@ -131,32 +113,24 @@ async function loadCompaniesUsage(supabase: DbClient): Promise<CompaniesOverview
 export async function listCompaniesWithUsage(
   adminClient?: DbClient,
 ): Promise<CompanyUsage[]> {
-  try {
-    const supabase = adminClient ?? (await getCompaniesClient());
-    const { rows } = await loadCompaniesUsage(supabase);
-    return rows;
-  } catch {
-    return [];
-  }
+  const supabase = adminClient ?? (await getCompaniesClient());
+  const { rows } = await loadCompaniesUsage(supabase);
+  return rows;
 }
 
 export async function getCompaniesOverview(
   adminClient?: DbClient,
 ): Promise<CompaniesOverview> {
-  try {
-    const supabase = adminClient ?? (await getCompaniesClient());
-    const overview = await loadCompaniesUsage(supabase);
-    return {
-      rows: [...overview.rows].sort(
-        (a, b) =>
-          b.pallets_count - a.pallets_count ||
-          a.name.localeCompare(b.name, "ar"),
-      ),
-      totals: overview.totals,
-    };
-  } catch {
-    return { rows: [], totals: EMPTY_TOTALS };
-  }
+  const supabase = adminClient ?? (await getCompaniesClient());
+  const overview = await loadCompaniesUsage(supabase);
+  return {
+    rows: [...overview.rows].sort(
+      (a, b) =>
+        b.pallets_count - a.pallets_count ||
+        a.name.localeCompare(b.name, "ar"),
+    ),
+    totals: overview.totals,
+  };
 }
 
 export async function resolveCompanyId(
@@ -166,39 +140,37 @@ export async function resolveCompanyId(
   const clean = (name ?? "").trim();
   if (!clean) return null;
 
-  try {
-    const { data: existing } = await supabase
-      .from("companies")
-      .select("id")
-      .ilike("name", clean)
-      .limit(1)
-      .maybeSingle();
+  const { data: existing, error: existingError } = await supabase
+    .from("companies")
+    .select("id")
+    .ilike("name", clean)
+    .limit(1)
+    .maybeSingle();
+  if (existingError) throw existingError;
 
-    if (existing) return existing.id;
+  if (existing) return existing.id;
 
-    const { data: inserted, error: insertError } = await supabase
-      .from("companies")
-      .insert({ name: clean })
-      .select("id")
-      .single();
+  const { data: inserted, error: insertError } = await supabase
+    .from("companies")
+    .insert({ name: clean })
+    .select("id")
+    .single();
 
-    if (insertError) {
-      if (insertError.code === "23505") {
-        const { data: again } = await supabase
-          .from("companies")
-          .select("id")
-          .ilike("name", clean)
-          .limit(1)
-          .maybeSingle();
-        return again?.id ?? null;
-      }
-      return null;
+  if (insertError) {
+    if (insertError.code === "23505") {
+      const { data: again, error: againError } = await supabase
+        .from("companies")
+        .select("id")
+        .ilike("name", clean)
+        .limit(1)
+        .maybeSingle();
+      if (againError) throw againError;
+      return again?.id ?? null;
     }
-
-    return inserted?.id ?? null;
-  } catch {
-    return null;
+    throw insertError;
   }
+
+  return inserted?.id ?? null;
 }
 
 export async function findCompanyIdsBySearch(
@@ -207,17 +179,15 @@ export async function findCompanyIdsBySearch(
 ): Promise<string[]> {
   const clean = term.trim();
   if (!clean) return [];
-  try {
-    const { data, error } = await supabase
+  const rows = await fetchAllRows((from, to) =>
+    supabase
       .from("companies")
       .select("id")
       .ilike("name", `%${clean}%`)
-      .limit(30);
-    if (error) return [];
-    return (data ?? []).map((row) => row.id);
-  } catch {
-    return [];
-  }
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  return rows.map((row) => row.id);
 }
 
 export async function companyNamesById(
@@ -236,26 +206,22 @@ export async function companyNamesByIds(
   );
   if (unique.length === 0) return new Map();
 
-  try {
-    const chunkSize = 100;
-    const chunks: string[][] = [];
-    for (let index = 0; index < unique.length; index += chunkSize) {
-      chunks.push(unique.slice(index, index + chunkSize));
-    }
-    const responses = await Promise.all(
-      chunks.map((chunk) =>
-        client.from("companies").select("id, name").in("id", chunk),
-      ),
-    );
-    const names = new Map<string, string>();
-    for (const response of responses) {
-      if (response.error) continue;
-      for (const row of response.data ?? []) {
-        names.set(row.id, row.name);
-      }
-    }
-    return names;
-  } catch {
-    return new Map();
+  const chunkSize = 100;
+  const chunks: string[][] = [];
+  for (let index = 0; index < unique.length; index += chunkSize) {
+    chunks.push(unique.slice(index, index + chunkSize));
   }
+  const responses = await Promise.all(
+    chunks.map((chunk) =>
+      client.from("companies").select("id, name").in("id", chunk),
+    ),
+  );
+  const names = new Map<string, string>();
+  for (const response of responses) {
+    if (response.error) throw response.error;
+    for (const row of response.data ?? []) {
+      names.set(row.id, row.name);
+    }
+  }
+  return names;
 }
