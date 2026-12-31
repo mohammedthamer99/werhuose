@@ -70,7 +70,7 @@ begin
   insert into public.pallets (
     row_code, position_number, level_number, item_name, quantity, metadata
   ) values (
-    'C', 1, 1, 'مادة أولى', 10,
+    'J', 3, 2, 'مادة أولى', 10,
     '{"items":[
       {"item_name":"مادة أولى","batch_code":"C1","quantity":3,"carton_packing":1,"expiry_date":null,"has_sticker":false},
       {"item_name":"مادة ثانية","batch_code":"C2","quantity":7,"carton_packing":2,"expiry_date":null,"has_sticker":true}
@@ -80,13 +80,13 @@ begin
   values ('D', 1, 1, 'وجهة جزئية قديمة', 1);
 
   v_result := public.move_pallet_atomic(
-    'C-01-01', 'D', 1, 1, 0, 'مادة أولى', 'C1', 3, true, 'مسؤول اختبار'
+    'J-03-02', 'D', 1, 1, 0, 'مادة أولى', 'C1', 3, true, 'مسؤول اختبار'
   );
   if v_result ->> 'destination' <> 'D-01-01'
     or not exists (select 1 from public.pallets
       where location_code = 'D-01-01' and item_name = 'مادة أولى' and quantity = 3)
     or not exists (select 1 from public.pallets
-      where location_code = 'C-01-01' and item_name = 'مادة ثانية'
+      where location_code = 'J-03-02' and item_name = 'مادة ثانية'
         and quantity = 7 and not (metadata ? 'items')) then
     raise exception 'partial replacement did not preserve source/destination: %', v_result;
   end if;
