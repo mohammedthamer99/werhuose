@@ -55,8 +55,10 @@ begin
   end if;
 
   v_items := v_pallet.metadata -> 'items';
-  if jsonb_typeof(v_items) is distinct from 'array'
-    or jsonb_array_length(v_items) <= 1 then
+  if jsonb_typeof(v_items) is distinct from 'array' then
+    raise exception 'الباليت لم يعد يحتوي عدة مواد؛ حدّث البيانات وحاول مجدداً';
+  end if;
+  if jsonb_array_length(v_items) <= 1 then
     raise exception 'الباليت لم يعد يحتوي عدة مواد؛ حدّث البيانات وحاول مجدداً';
   end if;
   if p_item_index >= jsonb_array_length(v_items) then
@@ -224,8 +226,10 @@ begin
 
   if v_partial then
     v_items := v_source.metadata -> 'items';
-    if p_item_index < 0 or jsonb_typeof(v_items) is distinct from 'array'
-      or jsonb_array_length(v_items) <= 1
+    if p_item_index < 0 or jsonb_typeof(v_items) is distinct from 'array' then
+      raise exception 'المادة المحددة لم تعد موجودة؛ حدّث البيانات وحاول مجدداً';
+    end if;
+    if jsonb_array_length(v_items) <= 1
       or p_item_index >= jsonb_array_length(v_items) then
       raise exception 'المادة المحددة لم تعد موجودة؛ حدّث البيانات وحاول مجدداً';
     end if;
