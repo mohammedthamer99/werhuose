@@ -35,7 +35,7 @@ export function MaterialTotalsFilters({ companies }: { companies: Company[] }) {
         <Input
           defaultValue={q}
           onChange={(e) => update({ q: e.target.value })}
-          placeholder="بحث باسم المادة أو رقم الباج..."
+          placeholder="بحث برقم الباج أو اسم المادة..."
           className="pr-9"
         />
         {q ? (

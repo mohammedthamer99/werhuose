@@ -40,11 +40,11 @@ export default async function MaterialTotalsPage({
     <div>
       <PageHeader
         title="مجموع المواد"
-        description="إجمالي كميات كل مادة مجمّعة حسب المادة والباج من جميع الباليتات والقطع."
+        description="إجمالي الكميات مجمّعة حسب رقم الباج من جميع الباليتات والقطع."
       />
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="عدد المواد/الباج" value={formatNumber(totals.materials)} icon={Boxes} />
+        <Stat label="عدد الباجات" value={formatNumber(totals.materials)} icon={Boxes} />
         <Stat label="كمية الباليتات" value={formatNumber(totals.pallet_quantity)} icon={Layers} />
         <Stat label="كمية القطع" value={formatNumber(totals.piece_quantity)} icon={Package} />
         <Stat label="الكمية الكلية" value={formatNumber(totals.total_quantity)} icon={Sigma} />
@@ -58,7 +58,7 @@ export default async function MaterialTotalsPage({
             {formatNumber(rows.length)} نتيجة
           </p>
           <p className="text-[11px] text-muted">
-            التجميع حسب: اسم المادة + رقم الباج.
+            التجميع حسب: رقم الباج.
           </p>
         </div>
         <div className="overflow-x-auto">

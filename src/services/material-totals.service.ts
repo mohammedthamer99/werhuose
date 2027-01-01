@@ -50,14 +50,14 @@ function add(
   source: "pallet" | "piece",
 ) {
   const name = (rawName ?? "").trim();
-  if (!name) return;
   const batch = (rawBatch ?? "").trim();
+  if (!name && !batch) return;
   const qty = Number(quantity ?? 0);
   const safeQty = Number.isFinite(qty) ? qty : 0;
-  // Group by material + batch (depends on batch).
-  const nameKey = normalizeArabic(name) || name.toLowerCase();
+  // Group by batch only.
   const batchKey = normalizeArabic(batch) || batch.toLowerCase();
-  const key = `${nameKey}||${batchKey}`;
+  const nameKey = normalizeArabic(name) || name.toLowerCase();
+  const key = batchKey || `__no_batch__||${nameKey}`;
   const existing = map.get(key);
   if (existing) {
     if (source === "pallet") {
@@ -67,10 +67,14 @@ function add(
       existing.piece_quantity += safeQty;
       existing.piece_rows += 1;
     }
-    if (name.length > existing.item_name.length) existing.item_name = name;
-    if (batch && (!existing.batch_code || batch.length > existing.batch_code.length)) {
-      existing.batch_code = batch;
+    if (name && !existing.item_name) existing.item_name = name;
+    if (name && existing.item_name && normalizeArabic(existing.item_name) !== nameKey) {
+      const names = existing.item_name.split(" / ").map((n) => n.trim()).filter(Boolean);
+      if (!names.some((n) => normalizeArabic(n) === nameKey) && names.length < 3) {
+        existing.item_name = [...names, name].join(" / ");
+      }
     }
+    if (batch && !existing.batch_code) existing.batch_code = batch;
     return;
   }
   map.set(key, {
