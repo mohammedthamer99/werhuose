@@ -46,7 +46,7 @@ export function sha256Hex(bytes: Uint8Array): string {
 }
 
 export function normalizeBatchCode(value: unknown): string {
-  return String(value ?? "").trim();
+  return String(value ?? "").trim().replace(/\s+/g, " ");
 }
 
 export function normalizeMaterialName(value: unknown): string {
@@ -194,7 +194,8 @@ export function groupInvoiceRows(rows: GroupRow[]): GroupedInvoiceMaterial[] {
     const material = row.material_name.trim();
     const batch = normalizeBatchCode(row.batch_code);
     if (!material || !batch) continue;
-    const key = `${row.material_name_normalized || normalizeMaterialName(material)}||${normalizeArabic(batch)}`;
+    const normalizedMaterial = normalizeMaterialName(row.material_name_normalized || material);
+    const key = `${normalizedMaterial}||${normalizeArabic(batch)}`;
     const existing = map.get(key);
     const qty = asNumber(row.quantity);
     if (existing) {

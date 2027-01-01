@@ -37,6 +37,17 @@ test("same batch with different materials does not merge", () => {
   assert.equal(grouped.reduce((s, r) => s + r.invoice_quantity, 0), 200);
 });
 
+test("same batch and same material with case/space differences merge into one row", () => {
+  const grouped = groupInvoiceRows([
+    { material_name: "moxai 400 mg", material_name_normalized: normalizeMaterialName("moxai 400 mg"), batch_code: "25S254", quantity: 10, source_file_name: "a.pdf" },
+    { material_name: "MOXAI 400MG", material_name_normalized: normalizeMaterialName("MOXAI 400MG"), batch_code: "25S254", quantity: 20, source_file_name: "b.pdf" },
+    { material_name: "Moxai  400   mg", material_name_normalized: normalizeMaterialName("Moxai  400   mg"), batch_code: "25S254", quantity: 30, source_file_name: "c.pdf" },
+  ]);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].batch_code, "25S254");
+  assert.equal(grouped[0].invoice_quantity, 60);
+});
+
 test("batch search returns all matching pallet locations and keeps inventory quantities separate", () => {
   const result = groupInventoryByBatch([
     { id: "p1", location_code: "F-03-04", item_name: "ADOL", batch_code: "10455", quantity: 100, status: "normal", company_id: null, company_name: null, row_code: "F", position_number: 3, level_number: 4, carton_packing: null, has_sticker: false, expiry_date: null, legacy_key: null, metadata: {}, search_text: null, created_at: "", updated_at: "", created_by: null, updated_by: null } as never,

@@ -13,6 +13,7 @@ export function normalizeArabic(value: unknown): string {
     .replace(/ى/g, "ي")
     .replace(/ة/g, "ه")
     .replace(/[\u064B-\u0652]/g, "")
+    .replace(/\s+/g, "")
     .trim();
 }
 
