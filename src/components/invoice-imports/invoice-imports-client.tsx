@@ -24,6 +24,8 @@ type EditableRow = {
   material_name: string;
   batch_code: string;
   quantity: string;
+  package_size: string;
+  bonus_quantity: string;
   source_invoice_number: string;
   note: string;
 };
@@ -45,13 +47,15 @@ function toEditable(rows: UploadedInvoicePreview["rows"]): EditableRow[] {
     material_name: r.material_name ?? "",
     batch_code: r.batch_code ?? "",
     quantity: String(r.quantity ?? ""),
+    package_size: r.package_size ?? "",
+    bonus_quantity: r.bonus_quantity === null || r.bonus_quantity === undefined ? "" : String(r.bonus_quantity),
     source_invoice_number: r.source_invoice_number ?? "",
     note: r.note ?? "",
   }));
 }
 
 function emptyRow(): EditableRow {
-  return { material_name: "", batch_code: "", quantity: "", source_invoice_number: "", note: "" };
+  return { material_name: "", batch_code: "", quantity: "", package_size: "", bonus_quantity: "", source_invoice_number: "", note: "" };
 }
 
 function statusLabel(status: InvoiceImport["status"]) {
@@ -145,18 +149,20 @@ export function InvoiceImportsClient({
         material_name: r.material_name.trim(),
         batch_code: r.batch_code.trim(),
         quantity: Number(r.quantity),
+        package_size: r.package_size.trim() || null,
+        bonus_quantity: r.bonus_quantity.trim() === "" ? null : Number(r.bonus_quantity),
         source_invoice_number: r.source_invoice_number.trim() || preview.invoice_number.trim() || null,
         note: r.note.trim() || null,
       }))
-      .filter((r) => r.material_name || r.batch_code || (r.quantity as number) !== 0 || r.source_invoice_number || r.note);
+      .filter((r) => r.material_name || r.batch_code || (r.quantity as number) !== 0 || r.source_invoice_number || r.note || r.package_size || r.bonus_quantity !== null);
 
     if (rows.length === 0) {
       toast({ variant: "error", title: "أضف سطر مادة واحداً على الأقل قبل الاعتماد." });
       return;
     }
-    const invalid = rows.find((r) => !r.material_name || !r.batch_code || !Number.isFinite(r.quantity) || r.quantity < 0);
+    const invalid = rows.find((r) => !r.material_name || !r.batch_code || !Number.isFinite(r.quantity) || r.quantity < 0 || (r.bonus_quantity !== null && (!Number.isFinite(r.bonus_quantity) || (r.bonus_quantity as number) < 0)));
     if (invalid) {
-      toast({ variant: "error", title: "تأكد من اسم المادة ورقم الباج والكمية لكل سطر." });
+      toast({ variant: "error", title: "تأكد من اسم المادة ورقم الباج والكمية (والبورنص إن وجد) لكل سطر." });
       return;
     }
 
@@ -215,13 +221,14 @@ export function InvoiceImportsClient({
   }
 
   function exportExcel() {
-    const header = ["اسم المادة", "الباج", "الكمية الكلية", "مكان التخزين", "كمية المخزون الحالية"];
+    const header = ["اسم المادة", "الباج", "الكمية الكلية", "مكان التخزين", "كمية المخزون الحالية", "عدد الأسطر"];
     const lines = initialGrouped.map((row) => [
       row.material_name,
       row.batch_code,
       row.invoice_quantity,
       (row.storage_locations ?? []).join(" | "),
       row.inventory_quantity ?? 0,
+      row.row_count,
     ]);
     const csv = "\uFEFF" + [header, ...lines].map((r) => r.map(escapeCsv).join(",")).join("\n");
     downloadCsv(`invoice-totals-${new Date().toISOString().slice(0, 10)}.csv`, csv);
@@ -243,7 +250,7 @@ export function InvoiceImportsClient({
               onChange={(e) => onFilesPicked(e.target.files)}
               className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-2 file:font-semibold file:text-brand"
             />
-            <p className="text-[11px] text-muted">يقبل الصور وملفات PDF وصيغ نصية (CSV/TXT). PDF النصي/CSV/TXT تُقرأ تلقائياً؛ الصور أو PDF الممسوح تحتاج مراجعة/إدخال يدوي. اعتماد الفاتورة لا يضيف كميات للمخزون.</p>
+            <p className="text-[11px] text-muted">يقبل الصور وملفات PDF وصيغ نصية (CSV/TXT). PDF النصي يُقرأ عبر pdfjs؛ والصور تُقرأ بـ OCR (عربي/إنجليزي). إذا كان PDF ممسوحاً ضوئياً ولم يُستخرج نصه، ارفعه كصورة واضحة. راجع البيانات قبل الاعتماد (الاعتماد لا يضيف كميات للمخزون).</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={handleParse} disabled={isPending || files.length === 0}>
@@ -257,6 +264,11 @@ export function InvoiceImportsClient({
           </div>
         </div>
         {files.length > 0 && <p className="mt-2 text-xs text-muted">الملفات المختارة: {files.length}</p>}
+
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-[11px] text-amber-900">
+          <p className="font-semibold">إذا ظهر تشويه في PDF (رموز مثل Ã/Ø/ß):</p>
+          <p className="mt-1">هذا يعني أن ملف PDF لا يحتوي نصاً قابلاً للقراءة بشكل صحيح (خطوط مضمّنة بدون ToUnicode أو فاتورة ممسوحة). الحل الأدق: صدّر الفاتورة كـ PDF نصي من المصدر، أو ارفعها كصورة/صور واضحة (JPG/PNG) ليتم استخراجها بـ OCR ثم راجعها قبل الاعتماد.</p>
+        </div>
       </Card>
 
       {previews.length > 0 && (
@@ -294,6 +306,8 @@ export function InvoiceImportsClient({
                         <th className="px-2 py-2">المادة</th>
                         <th className="px-2 py-2">الباج</th>
                         <th className="px-2 py-2">الكمية</th>
+                        <th className="px-2 py-2">الحزمة</th>
+                        <th className="px-2 py-2">البورنص</th>
                         <th className="px-2 py-2">رقم فاتورة السطر</th>
                         <th className="px-2 py-2">ملاحظة</th>
                         <th className="px-2 py-2"></th>
@@ -304,13 +318,15 @@ export function InvoiceImportsClient({
                         <tr key={rIndex} className="border-b border-line/60">
                           <td className="px-1 py-1"><Input value={row.material_name} onChange={(e) => updateRow(pIndex, rIndex, "material_name", e.target.value)} className="h-8 min-w-[180px]" /></td>
                           <td className="px-1 py-1"><Input value={row.batch_code} onChange={(e) => updateRow(pIndex, rIndex, "batch_code", e.target.value)} className="h-8 min-w-[120px] font-mono" dir="ltr" /></td>
-                          <td className="px-1 py-1"><Input value={row.quantity} onChange={(e) => updateRow(pIndex, rIndex, "quantity", e.target.value)} className="h-8 w-28" inputMode="decimal" dir="ltr" /></td>
+                          <td className="px-1 py-1"><Input value={row.quantity} onChange={(e) => updateRow(pIndex, rIndex, "quantity", e.target.value)} className="h-8 w-24" inputMode="decimal" dir="ltr" /></td>
+                          <td className="px-1 py-1"><Input value={row.package_size ?? ""} onChange={(e) => updateRow(pIndex, rIndex, "package_size", e.target.value)} className="h-8 min-w-[110px]" placeholder="مثال: كرتون/12" /></td>
+                          <td className="px-1 py-1"><Input value={row.bonus_quantity ?? ""} onChange={(e) => updateRow(pIndex, rIndex, "bonus_quantity", e.target.value)} className="h-8 w-24" inputMode="decimal" dir="ltr" /></td>
                           <td className="px-1 py-1"><Input value={row.source_invoice_number ?? ""} onChange={(e) => updateRow(pIndex, rIndex, "source_invoice_number", e.target.value)} className="h-8 min-w-[120px]" /></td>
-                          <td className="px-1 py-1"><Input value={row.note ?? ""} onChange={(e) => updateRow(pIndex, rIndex, "note", e.target.value)} className="h-8 min-w-[140px]" /></td>
+                          <td className="px-1 py-1"><Input value={row.note ?? ""} onChange={(e) => updateRow(pIndex, rIndex, "note", e.target.value)} className="h-8 min-w-[160px]" /></td>
                           <td className="px-1 py-1"><button type="button" onClick={() => removeRow(pIndex, rIndex)} className="rounded p-1 text-muted hover:bg-red-50 hover:text-red-600" aria-label="حذف السطر"><Trash2 className="size-4" /></button></td>
                         </tr>
                       ))}
-                      {preview.rows.length === 0 && <tr><td colSpan={6} className="px-2 py-4 text-center text-muted">لا توجد أسطر مستخرجة. أضف سطراً يدوياً.</td></tr>}
+                      {preview.rows.length === 0 && <tr><td colSpan={8} className="px-2 py-4 text-center text-muted">لا توجد أسطر مستخرجة. أضف سطراً يدوياً.</td></tr>}
                     </tbody>
                   </table>
                 </div>

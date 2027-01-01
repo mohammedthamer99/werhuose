@@ -9,12 +9,10 @@ import { formatDbError } from "@/lib/utils";
 import type { ActionResult } from "@/types/domain";
 import {
   deleteInvoiceImport,
-  extractTextFromPdfBytes,
   findInventoryByBatch,
   getApprovedGroupedMaterials,
   getApprovedGroupedMaterialsWithLocations,
   getInvoiceImportWithRows,
-  groupInvoiceRows,
   listInvoiceImports,
   normalizeBatchCode,
   normalizeMaterialName,
@@ -25,6 +23,7 @@ import {
   type InvoiceImport,
   type ParsedInvoiceLine,
 } from "@/services/invoice-imports.service";
+import { extractPdfText } from "@/lib/pdf-extract";
 
 const MAX_FILES = 10;
 const MAX_FILE_SIZE = 8 * 1024 * 1024;
@@ -120,9 +119,20 @@ export async function parseInvoiceFilesAction(formData: FormData): Promise<Actio
       text = new TextDecoder("utf-8").decode(bytes);
       extractionMethod = "text";
     } else if (ext === ".pdf" || mime === "application/pdf") {
-      text = extractTextFromPdfBytes(bytes);
-      extractionMethod = "pdf_text";
-      if (!text.trim()) warning = "لم يتم العثور على نص قابل للقراءة داخل PDF. إذا كانت الفاتورة صورة ممسوحة ضوئياً فستحتاج OCR أو إدخال يدوي.";
+      try {
+        const extracted = await extractPdfText(bytes);
+        text = extracted.reliable ? extracted.text : "";
+        extractionMethod = extracted.method;
+        if (extracted.warning) warning = extracted.warning;
+        if (!extracted.reliable && extracted.text.trim()) {
+          // keep warning; do not parse garbled PDF text into rows
+          text = "";
+        }
+      } catch (error) {
+        console.error("PDF text extraction failed:", error instanceof Error ? error.message : "unknown error");
+        warning = "تعذر قراءة نص PDF. إذا كانت الفاتورة ممسوحة ضوئياً ارفعها كصورة واضحة (JPG/PNG) ليتم OCR أو أدخل الأسطر يدوياً.";
+        extractionMethod = "pdf_text";
+      }
     } else {
       extractionMethod = "image_ocr";
       try {
@@ -145,18 +155,23 @@ export async function parseInvoiceFilesAction(formData: FormData): Promise<Actio
       }
     }
 
-    const parsed = parseInvoiceText(text, name).map((row, index) => ({ ...row, line_no: index + 1, source_file_name: name }));
+    const parsedRows = parseInvoiceText(text, name).map((row, index) => ({ ...row, line_no: index + 1, source_file_name: name }));
+    const garbled = parsedRows.filter((r) => /[ÃÂØÙÛÐÑÕ�]{2,}/.test(`${r.material_name} ${r.batch_code} ${r.note ?? ""}`));
+    const hasGarbled = garbled.length > 0;
+    if (hasGarbled) {
+      warning = "تم اكتشاف نصوص مشوهة بعد الاستخراج، لذلك لم يتم اعتمادها تلقائياً. ارفع الفاتورة كصورة واضحة (JPG/PNG) لإجراء OCR أو أدخل الأسطر يدوياً.";
+    }
     previews.push({
       file_name: name,
       file_hash: hash,
       file_size: file.size,
       mime_type: mime,
-      status: parsed.length > 0 ? "parsed" : "error",
-      message: parsed.length > 0
-        ? (warning || `تم استخراج ${parsed.length} سطر. راجعها قبل الاعتماد.`)
+      status: !hasGarbled && parsedRows.length > 0 ? "parsed" : "error",
+      message: !hasGarbled && parsedRows.length > 0
+        ? (warning || `تم استخراج ${parsedRows.length} سطر. راجعها قبل الاعتماد.`)
         : (warning || "لم يتم التعرف على أسطر مادة/باج/كمية. تأكد من صيغة الملف أو أدخل البيانات يدوياً."),
       extraction_method: extractionMethod,
-      rows: parsed,
+      rows: hasGarbled ? [] : parsedRows,
     });
   }
 
@@ -167,6 +182,8 @@ const commitRowSchema = z.object({
   material_name: z.string().trim().min(1).max(200),
   batch_code: z.string().trim().min(1).max(100),
   quantity: z.coerce.number().min(0).max(1_000_000_000),
+  package_size: z.string().trim().max(120).optional().nullable(),
+  bonus_quantity: z.coerce.number().min(0).max(1_000_000_000).optional().nullable(),
   source_invoice_number: z.string().trim().max(100).optional().nullable(),
   note: z.string().trim().max(500).optional().nullable(),
 });
@@ -218,14 +235,23 @@ export async function commitInvoiceImportAction(input: unknown): Promise<ActionR
       p_extraction_method: payload.extraction_method ?? null,
       p_extraction_warning: payload.extraction_warning ?? null,
       p_actor_name: actorName,
-      p_rows: payload.rows.map((row) => ({
-        material_name: row.material_name.trim(),
-        material_name_normalized: normalizeMaterialName(row.material_name),
-        batch_code: normalizeBatchCode(row.batch_code),
-        quantity: row.quantity,
-        source_invoice_number: row.source_invoice_number ?? null,
-        note: row.note ?? null,
-      })),
+      p_rows: payload.rows.map((row) => {
+        const extras: string[] = [];
+        const pkg = row.package_size?.trim();
+        const bonus = row.bonus_quantity;
+        if (pkg) extras.push(`الحزمة: ${pkg}`);
+        if (bonus !== null && bonus !== undefined && Number.isFinite(Number(bonus))) extras.push(`البورنص: ${Number(bonus)}`);
+        const baseNote = row.note?.trim() || "";
+        const note = [baseNote, ...extras.filter((e) => !baseNote.includes(e))].filter(Boolean).join(" | ") || null;
+        return {
+          material_name: row.material_name.trim(),
+          material_name_normalized: normalizeMaterialName(row.material_name),
+          batch_code: normalizeBatchCode(row.batch_code),
+          quantity: row.quantity,
+          source_invoice_number: row.source_invoice_number ?? null,
+          note,
+        };
+      }),
     });
     if (error) throw error;
 
