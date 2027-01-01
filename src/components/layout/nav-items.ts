@@ -1,5 +1,6 @@
 import {
   Building2,
+  Calculator,
   FileBarChart2,
   History,
   LayoutDashboard,
@@ -57,6 +58,20 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "materials.view",
   },
   {
+    href: "/material-totals",
+    label: "مجموع المواد",
+    shortLabel: "المجموع",
+    icon: Calculator,
+    permission: "inventory.view",
+  },
+  {
+    href: "/invoice-imports",
+    label: "تجميع الفواتير",
+    shortLabel: "الفواتير",
+    icon: FileBarChart2,
+    permission: "inventory.view",
+  },
+  {
     href: "/companies",
     label: "الشركات والوكالات",
     shortLabel: "الشركات",
@@ -107,6 +122,8 @@ export const PAGE_TITLES: Record<string, string> = {
   "/pallets": "الباليتات",
   "/warehouse-map": "خريطة المستودع",
   "/pieces": "القطع",
+  "/material-totals": "مجموع المواد",
+  "/invoice-imports": "تجميع الفواتير",
   "/companies": "الشركات والوكالات",
   "/activity-log": "سجل العمليات",
   "/reports": "التقارير",

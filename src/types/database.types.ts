@@ -372,6 +372,100 @@ export type Database = {
         Row: ProfileDirectoryRow;
         Relationships: [];
       };
+      invoice_imports: TableDefinition<
+        {
+          id: string;
+          file_name: string;
+          file_hash: string;
+          file_size: number;
+          mime_type: string | null;
+          invoice_number: string | null;
+          status: "pending_review" | "approved" | "rejected";
+          extraction_method: string | null;
+          extraction_warning: string | null;
+          uploaded_by_name: string;
+          approved_by_name: string | null;
+          created_at: string;
+          reviewed_at: string | null;
+          approved_at: string | null;
+          metadata: Json;
+        },
+        {
+          id?: string;
+          file_name: string;
+          file_hash: string;
+          file_size?: number;
+          mime_type?: string | null;
+          invoice_number?: string | null;
+          status?: "pending_review" | "approved" | "rejected";
+          extraction_method?: string | null;
+          extraction_warning?: string | null;
+          uploaded_by_name?: string;
+          approved_by_name?: string | null;
+          created_at?: string;
+          reviewed_at?: string | null;
+          approved_at?: string | null;
+          metadata?: Json;
+        },
+        {
+          id?: string;
+          file_name?: string;
+          file_hash?: string;
+          file_size?: number;
+          mime_type?: string | null;
+          invoice_number?: string | null;
+          status?: "pending_review" | "approved" | "rejected";
+          extraction_method?: string | null;
+          extraction_warning?: string | null;
+          uploaded_by_name?: string;
+          approved_by_name?: string | null;
+          created_at?: string;
+          reviewed_at?: string | null;
+          approved_at?: string | null;
+          metadata?: Json;
+        }
+      >;
+      invoice_import_rows: TableDefinition<
+        {
+          id: string;
+          import_id: string;
+          line_no: number;
+          material_name: string;
+          material_name_normalized: string;
+          batch_code: string;
+          quantity: number;
+          source_invoice_number: string | null;
+          source_file_name: string | null;
+          note: string | null;
+          created_at: string;
+        },
+        {
+          id?: string;
+          import_id: string;
+          line_no?: number;
+          material_name: string;
+          material_name_normalized: string;
+          batch_code: string;
+          quantity: number;
+          source_invoice_number?: string | null;
+          source_file_name?: string | null;
+          note?: string | null;
+          created_at?: string;
+        },
+        {
+          id?: string;
+          import_id?: string;
+          line_no?: number;
+          material_name?: string;
+          material_name_normalized?: string;
+          batch_code?: string;
+          quantity?: number;
+          source_invoice_number?: string | null;
+          source_file_name?: string | null;
+          note?: string | null;
+          created_at?: string;
+        }
+      >;
     };
     Functions: {
       auth_claim_pin_attempt: {
@@ -518,6 +612,20 @@ export type Database = {
       has_any_permission: {
         Args: { p_permissions: string[] };
         Returns: boolean;
+      };
+      commit_invoice_import: {
+        Args: {
+          p_file_name: string;
+          p_file_hash: string;
+          p_file_size: number;
+          p_mime_type: string | null;
+          p_invoice_number: string | null;
+          p_extraction_method: string | null;
+          p_extraction_warning: string | null;
+          p_actor_name: string;
+          p_rows: Json;
+        };
+        Returns: Json;
       };
     };
     Enums: {

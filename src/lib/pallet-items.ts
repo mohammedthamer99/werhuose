@@ -1,4 +1,4 @@
-import type { Json, PalletRow } from "@/types/database.types";
+import type { Json, PalletRow } from "../types/database.types.ts";
 
 export type PalletItem = {
   item_name: string;

@@ -22,9 +22,10 @@ export function tablesForPath(pathname: string): string[] {
   if (
     pathname.startsWith("/inventory") ||
     pathname.startsWith("/pallets") ||
-    pathname.startsWith("/warehouse-map")
+    pathname.startsWith("/warehouse-map") ||
+    pathname.startsWith("/material-totals")
   ) {
-    return ["pallets", "companies"];
+    return ["pallets", "pieces", "companies"];
   }
   if (pathname.startsWith("/stickers")) {
     return [...STICKER_TABLES];
