@@ -187,13 +187,38 @@ export function extractTextFromPdfBytes(bytes: Uint8Array): string {
 }
 
 function parseQuantity(raw: string): number | null {
-  const normalized = raw
-    .replace(/[٬,٬]/g, "")
+  let normalized = String(raw ?? "").trim();
+  normalized = normalized
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/[٫]/g, ".")
-    .replace(/[^\d.\-]/g, "")
-    .trim();
+    .replace(/[٬٫]/g, (m) => (m === "٫" ? "." : ","))
+    .replace(/[^\d.,\-]/g, "");
   if (!normalized) return null;
+  // If both separators exist, assume last is decimal separator and others thousands.
+  const hasDot = normalized.includes(".");
+  const hasComma = normalized.includes(",");
+  if (hasDot && hasComma) {
+    const lastDot = normalized.lastIndexOf(".");
+    const lastComma = normalized.lastIndexOf(",");
+    const dec = lastDot > lastComma ? "." : ",";
+    const thou = dec === "." ? "," : ".";
+    normalized = normalized.split(thou).join("");
+    if (dec === ",") normalized = normalized.replace(",", ".");
+  } else if (hasComma) {
+    // 1,234,567 or 12,50
+    const parts = normalized.split(",");
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && parts[0].length <= 3)) {
+      normalized = parts.join("");
+    } else {
+      normalized = normalized.replace(",", ".");
+    }
+  } else if (hasDot) {
+    const parts = normalized.split(".");
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && parts[0].length <= 3)) {
+      // likely thousands
+      normalized = parts.join("");
+    }
+  }
+  if (!normalized || normalized === "-" || normalized === ".") return null;
   const n = Number(normalized);
   if (!Number.isFinite(n) || n < 0) return null;
   return n;
@@ -329,9 +354,49 @@ export function parseInvoiceText(text: string, sourceFileName?: string | null): 
   for (const rawLine of lines) {
     const line = rawLine.replace(/\s+/g, " ").trim();
     if (!line) continue;
+    const normalizedSpaces = cleanCell(rawLine);
+
+    // skip obvious totals/footers
+    if (/^(continue\b|page\s+\d+\s+of\s+\d+|المجموع|اﻻجمالي|قيمةالقائمة|الرصيدالحالي|عددالاصناف)/i.test(normalizedSpaces.replace(/\s+/g, "")) || /المجموع|اﻻجمالي|الرصيدالحالي|قيمةالقائمة/.test(normalizedSpaces)) {
+      continue;
+    }
+
+    // AFAQ invoice layout (from extracted PDF text):
+    // total unit_price bonus qty batch unit material... item_code
+    const afaq = normalizedSpaces.match(/^([0-9٠-٩][0-9٠-٩,٬. ]*?[.,٬٫][0-9٠-٩]{2})\s+([0-9٠-٩][0-9٠-٩,٬. ]*?[.,٬٫][0-9٠-٩]{2})\s+\(?([0-9٠-٩]+)\)?\s+([0-9٠-٩]+)\s+([A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z][A-Za-z0-9._/-]*|[0-9]+[A-Za-z][A-Za-z0-9._/-]*)\s+([A-Za-z\u0600-\u06FF%]+)\s+(.+)$/);
+    if (afaq) {
+      const m = afaq;
+      const bonus = parseOptionalNumber(m[3] ?? "");
+      const qty = parseQuantity(m[4] ?? "");
+      const batch = normalizeBatchCode(m[5] ?? "");
+      const unitToken = cleanCell(m[6] ?? "");
+      let rest = cleanCell(m[7] ?? "");
+      let trailingCode = "";
+      const codeMatch = rest.match(/^(.*\S)\s+(\d{3,6})$/);
+      if (codeMatch) { rest = codeMatch[1].trim(); trailingCode = codeMatch[2]; }
+      const material = rest.trim();
+      if (qty !== null && looksLikeBatchCode(batch) && looksLikeMaterialName(material) && /[A-Za-z\u0600-\u06FF]/.test(material) && qty <= 100000) {
+        out.push({
+          material_name: material,
+          batch_code: batch,
+          quantity: qty,
+          package_size: unitToken || null,
+          bonus_quantity: bonus,
+          source_invoice_number: invoiceNo,
+          note: mergeNote([
+            sourceFileName ?? null,
+            unitToken ? `الوحدة: ${unitToken}` : null,
+            bonus !== null ? `البورنص: ${bonus}` : null,
+            trailingCode ? `رمز المادة: ${trailingCode}` : null,
+          ]),
+        });
+        continue;
+      }
+    }
 
     // Detect delimited rows (CSV/TSV/;/|)
-    const delimited = splitDelimitedLine(rawLine, null);
+    const looksLikeAfaqMoney = /[0-9٠-٩][.,٬٫][0-9٠-٩]{2}\s+[0-9٠-٩][.,٬٫][0-9٠-٩]{2}/.test(normalizedSpaces);
+    const delimited = looksLikeAfaqMoney ? null : splitDelimitedLine(rawLine, null);
     if (delimited && delimited.length >= 3) {
       const cols = delimited.map(cleanCell);
       const maybeHeader = detectColumnIndexes(cols);
@@ -407,11 +472,15 @@ export function parseInvoiceText(text: string, sourceFileName?: string | null): 
         }
       }
       if (!parsedRow && c.length >= 3) {
-        const q = parseQuantity(c[c.length - 1] ?? "");
-        const b = cleanCell(c[c.length - 2] ?? "");
-        const m = cleanCell(c.slice(0, -2).join(" "));
-        if (m && looksLikeMaterialName(m) && looksLikeBatchCode(b) && q !== null) {
-          parsedRow = { material_name: m, batch_code: normalizeBatchCode(b), quantity: q, source_invoice_number: invoiceNo, note: sourceFileName ?? null };
+        const joined = c.join(" ");
+        const looksLikeAfaq = /\d+[.,٬٫]\d{2}/.test(joined) && c.length >= 5;
+        if (!looksLikeAfaq) {
+          const q = parseQuantity(c[c.length - 1] ?? "");
+          const b = cleanCell(c[c.length - 2] ?? "");
+          const m = cleanCell(c.slice(0, -2).join(" "));
+          if (m && looksLikeMaterialName(m) && looksLikeBatchCode(b) && q !== null) {
+            parsedRow = { material_name: m, batch_code: normalizeBatchCode(b), quantity: q, source_invoice_number: invoiceNo, note: sourceFileName ?? null };
+          }
         }
       }
       if (parsedRow) {
@@ -433,108 +502,256 @@ export function parseInvoiceText(text: string, sourceFileName?: string | null): 
       }
     }
 
+    // AFAQ invoice layout (from extracted PDF text):
+    // total unit_price bonus qty batch unit material... item_code
+    const afaq2 = normalizedSpaces.match(/^([0-9٠-٩][0-9٠-٩,٬. ]*?[.,٬٫][0-9٠-٩]{2})\s+([0-9٠-٩][0-9٠-٩,٬. ]*?[.,٬٫][0-9٠-٩]{2})\s+\(?([0-9٠-٩]+)\)?\s+([0-9٠-٩]+)\s+([A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z][A-Za-z0-9._/-]*|[0-9]+[A-Za-z][A-Za-z0-9._/-]*)\s+([A-Za-z\u0600-\u06FF%]+)\s+(.+)$/);
+    if (afaq2) {
+      const bonus = parseOptionalNumber(afaq2[3] ?? "");
+      const qty = parseQuantity(afaq2[4] ?? "");
+      const batch = normalizeBatchCode(afaq2[5] ?? "");
+      const unitToken = cleanCell(afaq2[6] ?? "");
+      let rest = cleanCell(afaq2[7] ?? "");
+      let trailingCode = "";
+      const codeMatch = rest.match(/^(.*\S)\s+(\d{3,6})$/);
+      if (codeMatch) { rest = codeMatch[1].trim(); trailingCode = codeMatch[2]; }
+      const material = rest.trim();
+      if (qty !== null && looksLikeBatchCode(batch) && looksLikeMaterialName(material) && /[A-Za-z\u0600-\u06FF]/.test(material) && qty <= 100000) {
+        out.push({
+          material_name: material,
+          batch_code: batch,
+          quantity: qty,
+          package_size: unitToken || null,
+          bonus_quantity: bonus,
+          source_invoice_number: invoiceNo,
+          note: mergeNote([
+            sourceFileName ?? null,
+            unitToken ? `الوحدة: ${unitToken}` : null,
+            bonus !== null ? `البورنص: ${bonus}` : null,
+            trailingCode ? `رمز المادة: ${trailingCode}` : null,
+          ]),
+        });
+        continue;
+      }
+    }
+
     // Generic row parsing (space-delimited extracted PDF lines)
-    const normalizedSpaces = cleanCell(rawLine);
     const tokens = normalizedSpaces.split(" ").filter(Boolean);
     if (tokens.length >= 4) {
       // Layout common in Arabic invoices extracted from PDF:
       // [total] [unit_price] [bonus] [qty] [batch] [unit?] [material ...] [item_code]
-      const nums = tokens
-        .map((t, i) => ({ t, i, n: parseOptionalNumber(t.replace(/[()]/g, "")) }))
-        .filter((x) => x.n !== null && /^[-+()]?[0-9٠-٩][0-9٠-٩,٬.\/-]*[)]?$/.test(x.t));
-      if (nums.length >= 4) {
-        const first = nums[0];
-        const second = nums[1];
-        const third = nums[2];
-        const fourth = nums[3];
-        const batchToken = tokens[fourth.i + 1] ?? "";
-        const materialStart = fourth.i + 2;
-        const materialTokens = tokens.slice(materialStart);
-        // Heuristic: first 3 are money/bonus/qty and next token is batch code
-        const firstLooksMoney = /[.,٬٫]/.test(first.t) || first.t.length >= 4;
-        const secondLooksMoney = /[.,٬٫]/.test(second.t) || second.t.length >= 3;
-        const qtyCandidate = fourth.n;
-        const bonusCandidate = parseOptionalNumber(third.t.replace(/[()]/g, ""));
-        if (firstLooksMoney && secondLooksMoney && qtyCandidate !== null && looksLikeBatchCode(batchToken) && materialTokens.length >= 1) {
-          const unitToken = /^(pcs|pc|box|tb|cap|amp|vial|unit|كرتون|علبة|قطعة|عبوة)$/i.test(materialTokens[0] ?? "") ? materialTokens[0] : "";
-          const nameTokens = unitToken ? materialTokens.slice(1) : materialTokens;
-          // drop trailing item code if it's a plain integer and name still has content
-          let trailingCode = "";
-          if (nameTokens.length >= 2 && /^\d{3,}$/.test(nameTokens[nameTokens.length - 1] ?? "")) {
-            trailingCode = nameTokens[nameTokens.length - 1] ?? "";
-            nameTokens.pop();
+      // NOTE: some PDF rows get tokenized with glued numbers (e.g. "500.00015026g879"),
+      // so parse by numeric prefixes and recover batch/qty from the glued token.
+      const numPrefix = (s: string) => (s.match(/^[-+()]?[0-9٠-٩]+(?:(?:[.,٬٫])[0-9٠-٩]{2,3})*(?:[.,٬٫][0-9٠-٩]+)?/)?.[0] ?? "");
+      const isNumericish = (s: string) => /^[-+()]?[0-9٠-٩]/.test(s);
+
+      // Find candidate batch token (alnum with at least one letter and one digit)
+      let batchIdx = -1;
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        if (/^[A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z][A-Za-z0-9._/-]*$/.test(t) && /\d/.test(t) && !/^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/.test(t)) {
+          const numsBefore = tokens.slice(0, i).filter((x) => parseOptionalNumber(numPrefix(x).replace(/[()]/g, "")) !== null).length;
+          if (numsBefore >= 3) { batchIdx = i; break; }
+        }
+      }
+      // Also handle glued qty+batch token (e.g. "15026g879")
+      if (batchIdx === -1) {
+        for (let i = 0; i < tokens.length; i++) {
+          const t = tokens[i];
+          const m = t.match(/^([0-9٠-٩]{1,6})([0-9]{1,4}[A-Za-z][A-Za-z0-9._/-]*)$/);
+          if (m) {
+            const numsBefore = tokens.slice(0, i).filter((x) => parseOptionalNumber(numPrefix(x).replace(/[()]/g, "")) !== null).length;
+            if (numsBefore >= 3) { batchIdx = i; break; }
           }
-          const material = cleanCell(nameTokens.join(" "));
-          if (looksLikeMaterialName(material)) {
+        }
+      }
+
+      if (batchIdx > 0) {
+        const before = tokens.slice(0, batchIdx);
+        const nums: Array<{ raw: string; n: number; token: string; idx: number }> = [];
+        for (let bi = 0; bi < before.length; bi++) {
+          const t = before[bi];
+          let rest = t;
+          let guard = 0;
+          while (rest && guard < 5) {
+            guard++;
+            const rawMatch = rest.match(/^[-+()]?[0-9٠-٩]+(?:(?:[.,٬٫])[0-9٠-٩]{2,3})*(?:[.,٬٫][0-9٠-٩]+)?/);
+            if (!rawMatch) break;
+            const raw = rawMatch[0];
+            const n = parseOptionalNumber(raw.replace(/[()]/g, ""));
+            if (n !== null) nums.push({ raw, n, token: t, idx: bi });
+            rest = rest.slice(raw.length);
+            if (!rest) break;
+            if (/^[A-Za-z\u0600-\u06FF]/.test(rest)) break;
+            if (!/^[-+()]?[0-9٠-٩]/.test(rest)) break;
+          }
+        }
+
+        // Recover glued batch+qty in previous token: "15026g879" or "0 15026g879" style (qty glued to batch)
+        let fixedBatch = tokens[batchIdx];
+        let fixedQty: number | null = null;
+        let fixedBonus: number | null = null;
+        const prevToken = tokens[batchIdx - 1] ?? "";
+        const prevPrefix = numPrefix(prevToken);
+        const prevRest = prevToken.slice(prevPrefix.length);
+        const glued = prevToken.match(/^([0-9٠-٩]{1,6})([0-9]{1,4}[A-Za-z][A-Za-z0-9._/-]*)$/);
+        const glued2 = prevRest.match(/^([0-9٠-٩]{0,6})([0-9]{1,4}[A-Za-z][A-Za-z0-9._/-]*)$/);
+
+        if (glued) {
+          fixedQty = parseOptionalNumber(glued[1]);
+          fixedBatch = glued[2];
+        } else if (prevRest && glued2 && /[A-Za-z]/.test(glued2[2])) {
+          const qRaw = (prevPrefix.replace(/[()]/g, "") + (glued2[1] || "")) || prevPrefix;
+          fixedQty = parseOptionalNumber(qRaw);
+          fixedBatch = glued2[2];
+        } else if (/^[A-Za-z0-9][A-Za-z0-9._/-]*[A-Za-z][A-Za-z0-9._/-]*$/.test(tokens[batchIdx]) && /\d/.test(tokens[batchIdx])) {
+          // normal case: qty is previous numeric token
+          const qn = parseOptionalNumber(numPrefix(prevToken).replace(/[()]/g, ""));
+          if (qn !== null) fixedQty = qn;
+          fixedBatch = tokens[batchIdx];
+        } else {
+          // batchIdx may point to glued token itself
+          const m = tokens[batchIdx].match(/^([0-9٠-٩]{1,6})([0-9]{1,4}[A-Za-z][A-Za-z0-9._/-]*)$/);
+          if (m) { fixedQty = parseOptionalNumber(m[1]); fixedBatch = m[2]; }
+        }
+
+        if (nums.length >= 3) {
+          // Determine bonus/qty from numeric columns by layout
+          // Common: total, unit_price, bonus, qty  (4 nums before batch)
+          if (nums.length >= 4) {
+            const nTotal = nums[0];
+            const nPrice = nums[1];
+            const nBonus = nums[2];
+            const nQty = nums[3];
+            const totalLooksMoney = /[.,٬٫]/.test(nTotal.raw) || nTotal.raw.replace(/\D/g, "").length >= 5;
+            const priceLooksMoney = /[.,٬٫]/.test(nPrice.raw) || nPrice.raw.replace(/\D/g, "").length >= 4;
+            fixedBonus = nBonus.n;
+            // prefer recovered qty from glued token; else use 4th number
+            if (fixedQty === null || fixedQty > 100000) fixedQty = nQty.n;
+            // Guard: avoid swapping batch/qty when qty became concatenated junk
+            const batchLooksValid = looksLikeBatchCode(fixedBatch) && /[A-Za-z]/.test(fixedBatch) && /\d/.test(fixedBatch);
+            if (totalLooksMoney && priceLooksMoney && fixedQty !== null && fixedQty >= 0 && fixedQty <= 100000 && batchLooksValid) {
+              const materialTokens = tokens.slice(batchIdx + 1);
+              const unitToken = /^(pcs|pc|box|tb|cap|amp|vial|unit|كرتون|علبة|قطعة|عبوة)$/i.test(materialTokens[0] ?? "") ? materialTokens[0] : "";
+              let nameTokens = unitToken ? materialTokens.slice(1) : materialTokens;
+              let trailingCode = "";
+              if (nameTokens.length >= 2 && /^\d{3,}$/.test(nameTokens[nameTokens.length - 1] ?? "")) {
+                trailingCode = nameTokens[nameTokens.length - 1] ?? "";
+                nameTokens = nameTokens.slice(0, -1);
+              }
+              const material = cleanCell(nameTokens.join(" "));
+              if (looksLikeMaterialName(material)) {
+                out.push({
+                  material_name: material,
+                  batch_code: normalizeBatchCode(fixedBatch),
+                  quantity: fixedQty,
+                  package_size: unitToken || null,
+                  bonus_quantity: fixedBonus,
+                  source_invoice_number: invoiceNo,
+                  note: mergeNote([
+                    sourceFileName ?? null,
+                    unitToken ? `الوحدة: ${unitToken}` : null,
+                    fixedBonus !== null ? `البورنص: ${fixedBonus}` : null,
+                    trailingCode ? `رمز المادة: ${trailingCode}` : null,
+                  ]),
+                });
+                continue;
+              }
+            }
+          } else {
+            // 3-number fallback: [total/price?] [bonus?] [qty]
+            const n1 = nums[nums.length - 3];
+            const n2 = nums[nums.length - 2];
+            const n3 = nums[nums.length - 1];
+            fixedBonus = n2?.n ?? null;
+            if (fixedQty === null || fixedQty > 100000) fixedQty = n3?.n ?? null;
+            const batchLooksValid = looksLikeBatchCode(fixedBatch) && /[A-Za-z]/.test(fixedBatch) && /\d/.test(fixedBatch);
+            const moneyish = !!n1 && (/[.,٬٫]/.test(n1.raw) || n1.raw.replace(/\D/g, "").length >= 4);
+            if (moneyish && fixedQty !== null && fixedQty >= 0 && fixedQty <= 100000 && batchLooksValid) {
+              const materialTokens = tokens.slice(batchIdx + 1);
+              const unitToken = /^(pcs|pc|box|tb|cap|amp|vial|unit|كرتون|علبة|قطعة|عبوة)$/i.test(materialTokens[0] ?? "") ? materialTokens[0] : "";
+              let nameTokens = unitToken ? materialTokens.slice(1) : materialTokens;
+              let trailingCode = "";
+              if (nameTokens.length >= 2 && /^\d{3,}$/.test(nameTokens[nameTokens.length - 1] ?? "")) {
+                trailingCode = nameTokens[nameTokens.length - 1] ?? "";
+                nameTokens = nameTokens.slice(0, -1);
+              }
+              const material = cleanCell(nameTokens.join(" "));
+              if (looksLikeMaterialName(material)) {
+                out.push({
+                  material_name: material,
+                  batch_code: normalizeBatchCode(fixedBatch),
+                  quantity: fixedQty,
+                  package_size: unitToken || null,
+                  bonus_quantity: fixedBonus,
+                  source_invoice_number: invoiceNo,
+                  note: mergeNote([
+                    sourceFileName ?? null,
+                    unitToken ? `الوحدة: ${unitToken}` : null,
+                    fixedBonus !== null ? `البورنص: ${fixedBonus}` : null,
+                    trailingCode ? `رمز المادة: ${trailingCode}` : null,
+                  ]),
+                });
+                continue;
+              }
+            }
+          }
+        }
+      }
+      // Fallback generic: <material> <batch> <qty> [package] [bonus]
+      // Skip this when line looks like AFAQ numeric invoice layout to avoid bad swaps.
+      const numericishCount = tokens.filter((t) => /^[-+()]?[0-9٠-٩]/.test(t)).length;
+      const hasMoney = tokens.some((t) => /[0-9٠-٩]+[.,٬٫][0-9٠-٩]{2}/.test(t));
+      if (!(numericishCount >= 4 && hasMoney)) {
+        let batchIdx2 = -1;
+        for (let i = tokens.length - 2; i >= 1; i--) {
+          const t = tokens[i];
+          if (looksLikeBatchCode(t) && /[A-Za-z]/.test(t) && /\d/.test(t) && !/^[0-9٠-٩]+([.,٬٫][0-9٠-٩]+)?$/.test(t)) {
+            batchIdx2 = i;
+            break;
+          }
+        }
+        if (batchIdx2 > 0 && batchIdx2 < tokens.length - 1) {
+          const material = cleanCell(tokens.slice(0, batchIdx2).join(" "));
+          const batch = normalizeBatchCode(tokens[batchIdx2]);
+          const qty = parseQuantity(tokens[batchIdx2 + 1] ?? "");
+          const trailing = tokens.slice(batchIdx2 + 2);
+          const packageSize = trailing[0] ? cleanCell(trailing[0]) : "";
+          const bonus = trailing[1] ? parseOptionalNumber(trailing[1]) : null;
+          const looksLikeHeader = /^(material|item|batch|lot|qty|quantity|الماده|اسم الماده|الباج|الكميه|الحزمه|البورنص)$/.test(normalizeHeaderToken(material));
+          if (!looksLikeHeader && looksLikeMaterialName(material) && looksLikeBatchCode(batch) && qty !== null) {
             out.push({
               material_name: material,
-              batch_code: normalizeBatchCode(batchToken),
-              quantity: qtyCandidate,
-              package_size: unitToken || null,
-              bonus_quantity: bonusCandidate,
+              batch_code: batch,
+              quantity: qty,
+              package_size: packageSize || null,
+              bonus_quantity: bonus,
               source_invoice_number: invoiceNo,
               note: mergeNote([
                 sourceFileName ?? null,
-                unitToken ? `الوحدة: ${unitToken}` : null,
-                bonusCandidate !== null ? `البورنص: ${bonusCandidate}` : null,
-                trailingCode ? `رمز المادة: ${trailingCode}` : null,
+                packageSize ? `الحزمة: ${packageSize}` : null,
+                bonus !== null ? `البورنص: ${bonus}` : null,
+                trailing.slice(2).length ? cleanCell(trailing.slice(2).join(" ")) : null,
               ]),
             });
             continue;
           }
         }
       }
-
-      // Fallback generic: <material> <batch> <qty> [package] [bonus]
-      let batchIdx = -1;
-      for (let i = tokens.length - 2; i >= 1; i--) {
-        if (looksLikeBatchCode(tokens[i]) && !/^[0-9٠-٩]+([.,٬٫][0-9٠-٩]+)?$/.test(tokens[i])) {
-          batchIdx = i;
-          break;
-        }
-      }
-      if (batchIdx === -1) {
-        for (let i = tokens.length - 2; i >= 1; i--) {
-          if (looksLikeBatchCode(tokens[i])) { batchIdx = i; break; }
-        }
-      }
-      if (batchIdx > 0 && batchIdx < tokens.length - 1) {
-        const material = cleanCell(tokens.slice(0, batchIdx).join(" "));
-        const batch = normalizeBatchCode(tokens[batchIdx]);
-        const qty = parseQuantity(tokens[batchIdx + 1] ?? "");
-        const trailing = tokens.slice(batchIdx + 2);
-        const packageSize = trailing[0] ? cleanCell(trailing[0]) : "";
-        const bonus = trailing[1] ? parseOptionalNumber(trailing[1]) : null;
-        const looksLikeHeader = /^(material|item|batch|lot|qty|quantity|الماده|اسم الماده|الباج|الكميه|الحزمه|البورنص)$/.test(normalizeHeaderToken(material));
-        if (!looksLikeHeader && looksLikeMaterialName(material) && looksLikeBatchCode(batch) && qty !== null) {
-          out.push({
-            material_name: material,
-            batch_code: batch,
-            quantity: qty,
-            package_size: packageSize || null,
-            bonus_quantity: bonus,
-            source_invoice_number: invoiceNo,
-            note: mergeNote([
-              sourceFileName ?? null,
-              packageSize ? `الحزمة: ${packageSize}` : null,
-              bonus !== null ? `البورنص: ${bonus}` : null,
-              trailing.slice(2).length ? cleanCell(trailing.slice(2).join(" ")) : null,
-            ]),
-          });
-          continue;
-        }
-      }
     }
 
-    // Fallback old generic regex (for simple lines)
-    const generic = normalizedSpaces.match(/^(.+?)\s+([A-Za-z0-9][A-Za-z0-9\-\/._]{1,})\s+([0-9٠-٩][0-9٠-٩,٬.]*)$/);
-    if (generic) {
-      const material = cleanCell(generic[1] ?? "");
-      const batch = normalizeBatchCode(generic[2] ?? "");
-      const qty = parseQuantity(generic[3] ?? "");
-      const looksLikeHeader = /^(material|item|batch|lot|qty|quantity|المادة|الباج|الكمية)$/.test(normalizeHeaderToken(material));
-      if (!looksLikeHeader && looksLikeMaterialName(material) && looksLikeBatchCode(batch) && qty !== null) {
-        out.push({ material_name: material, batch_code: batch, quantity: qty, source_invoice_number: invoiceNo, note: sourceFileName ?? null });
+    // Fallback old generic regex (for simple lines) - skip money-like AFAQ rows
+    const looksLikeAfaqMoney2 = /[0-9٠-٩][.,٬٫][0-9٠-٩]{2}\s+[0-9٠-٩][.,٬٫][0-9٠-٩]{2}/.test(normalizedSpaces);
+    if (!looksLikeAfaqMoney2) {
+      const generic = normalizedSpaces.match(/^(.+?)\s+([A-Za-z0-9][A-Za-z0-9\-\/._]{1,})\s+([0-9٠-٩][0-9٠-٩,٬.]*)$/);
+      if (generic) {
+        const material = cleanCell(generic[1] ?? "");
+        const batch = normalizeBatchCode(generic[2] ?? "");
+        const qty = parseQuantity(generic[3] ?? "");
+        const looksLikeHeader = /^(material|item|batch|lot|qty|quantity|المادة|الباج|الكمية)$/.test(normalizeHeaderToken(material));
+        const badAfaq = /[0-9٠-٩][.,٬٫][0-9٠-٩]{2}\s+[0-9٠-٩][.,٬٫][0-9٠-٩]{2}/.test(normalizedSpaces);
+        if (!badAfaq && !looksLikeHeader && looksLikeMaterialName(material) && looksLikeBatchCode(batch) && qty !== null && qty <= 100000) {
+          out.push({ material_name: material, batch_code: batch, quantity: qty, source_invoice_number: invoiceNo, note: sourceFileName ?? null });
+        }
       }
     }
   }
