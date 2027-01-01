@@ -81,7 +81,12 @@ export async function extractPdfText(bytes: Uint8Array): Promise<PdfExtractResul
 
   // Disable worker in serverless/node runtime; parse in-process.
   type PDFDocument = { numPages: number; getPage: (n: number) => Promise<{ getTextContent: (o: unknown) => Promise<{ items?: unknown[] }> }>; destroy: () => Promise<void> };
-  const loadingTask = (pdfjs as unknown as { getDocument: (src: unknown) => { promise: Promise<PDFDocument> } }).getDocument({
+  const lib = pdfjs as unknown as {
+    getDocument: (src: unknown) => { promise: Promise<PDFDocument> };
+    GlobalWorkerOptions?: { workerSrc?: string };
+  };
+  if (lib.GlobalWorkerOptions) lib.GlobalWorkerOptions.workerSrc = "";
+  const loadingTask = lib.getDocument({
     data: bytes,
     disableWorker: true,
     useSystemFonts: true,

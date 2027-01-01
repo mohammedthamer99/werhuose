@@ -9,6 +9,7 @@ import { formatDbError } from "@/lib/utils";
 import type { ActionResult } from "@/types/domain";
 import {
   deleteInvoiceImport,
+  extractTextFromPdfBytes,
   findInventoryByBatch,
   getApprovedGroupedMaterials,
   getApprovedGroupedMaterialsWithLocations,
@@ -24,6 +25,7 @@ import {
   type ParsedInvoiceLine,
 } from "@/services/invoice-imports.service";
 import { extractPdfText } from "@/lib/pdf-extract";
+import { isPdfTextReliable } from "@/lib/pdf-extract";
 
 const MAX_FILES = 10;
 const MAX_FILE_SIZE = 8 * 1024 * 1024;
@@ -129,9 +131,24 @@ export async function parseInvoiceFilesAction(formData: FormData): Promise<Actio
           text = "";
         }
       } catch (error) {
-        console.error("PDF text extraction failed:", error instanceof Error ? error.message : "unknown error");
-        warning = "تعذر قراءة نص PDF. إذا كانت الفاتورة ممسوحة ضوئياً ارفعها كصورة واضحة (JPG/PNG) ليتم OCR أو أدخل الأسطر يدوياً.";
-        extractionMethod = "pdf_text";
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error("PDF text extraction failed:", msg);
+        // Fallback: lightweight built-in extractor (no pdfjs runtime dependency)
+        try {
+          const fallbackText = extractTextFromPdfBytes(bytes);
+          const quality = isPdfTextReliable(fallbackText);
+          if (quality.reliable) {
+            text = fallbackText;
+            extractionMethod = "pdf_text_fallback";
+            warning = "";
+          } else {
+            warning = `تعذر قراءة نص PDF على الخادم (${msg.slice(0, 120)}). إذا كانت الفاتورة ممسوحة ضوئياً ارفعها كصورة واضحة (JPG/PNG) ليتم OCR أو أدخل الأسطر يدوياً.`;
+            extractionMethod = "pdf_text";
+          }
+        } catch {
+          warning = `تعذر قراءة نص PDF على الخادم (${msg.slice(0, 120)}). إذا كانت الفاتورة ممسوحة ضوئياً ارفعها كصورة واضحة (JPG/PNG) ليتم OCR أو أدخل الأسطر يدوياً.`;
+          extractionMethod = "pdf_text";
+        }
       }
     } else {
       extractionMethod = "image_ocr";
