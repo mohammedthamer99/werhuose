@@ -56,6 +56,7 @@ export default async function MaterialTotalsPage() {
             <thead>
               <tr className="border-b border-line bg-elevated/40 text-right text-[11px] font-semibold text-muted">
                 <th className="px-4 py-3">المادة</th>
+                <th className="px-4 py-3">الباج</th>
                 <th className="px-4 py-3">كمية الباليتات</th>
                 <th className="px-4 py-3">كمية القطع</th>
                 <th className="px-4 py-3">الكمية الكلية</th>
@@ -64,7 +65,7 @@ export default async function MaterialTotalsPage() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-10 text-center text-sm text-muted">
+                  <td colSpan={5} className="px-4 py-10 text-center text-sm text-muted">
                     لا توجد مواد مسجلة بعد.
                   </td>
                 </tr>
@@ -72,6 +73,7 @@ export default async function MaterialTotalsPage() {
                 rows.map((row) => (
                   <tr key={row.key} className="border-b border-line last:border-b-0 hover:bg-elevated/30">
                     <td className="px-4 py-3 font-semibold text-ink">{row.item_name}</td>
+                    <td className="px-4 py-3 font-mono text-ink" dir="ltr">{row.batch_code || "—"}</td>
                     <td className="px-4 py-3 text-ink">{formatNumber(row.pallet_quantity)}</td>
                     <td className="px-4 py-3 text-ink">{formatNumber(row.piece_quantity)}</td>
                     <td className="px-4 py-3 font-bold text-brand">{formatNumber(row.total_quantity)}</td>
