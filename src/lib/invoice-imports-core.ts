@@ -303,8 +303,18 @@ function cleanCell(value: string | null | undefined): string {
 }
 
 function detectInvoiceNumber(text: string): string | null {
-  const m = text.match(/(?:invoice\s*(?:no|number|#)?|فاتورة\s*(?:رقم)?|رقم\s*الفاتورة)\s*[:#\-]?\s*([A-Za-z0-9\-\/._]+)/i);
-  return m?.[1]?.trim() || null;
+  const patterns = [
+    /(?:invoice\s*(?:no|number|#)?|فاتورة\s*(?:رقم)?|رقم\s*الفاتورة)\s*[:#\-]?\s*([A-Za-z0-9\-\/._]+)/i,
+    /(?:رقمالفاتورة|رقمفاتورة)\s*[:#\-]?\s*([A-Za-z0-9\-\/._]+)/i,
+    /\b([0-9]{5,})\b\s*(?:رقمالفاتورة|رقمفاتورة)/i,
+    /(?:رقمالفاتورة|رقمفاتورة)\s*[:#\-]?\s*\b([0-9]{4,})\b/i,
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    const v = m?.[1]?.trim();
+    if (v) return v;
+  }
+  return null;
 }
 
 export function parseInvoiceText(text: string, sourceFileName?: string | null): ParsedInvoiceLine[] {
