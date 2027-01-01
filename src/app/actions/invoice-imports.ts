@@ -122,10 +122,27 @@ export async function parseInvoiceFilesAction(formData: FormData): Promise<Actio
     } else if (ext === ".pdf" || mime === "application/pdf") {
       text = extractTextFromPdfBytes(bytes);
       extractionMethod = "pdf_text";
-      if (!text.trim()) warning = "لم يتم العثور على نص قابل للقراءة داخل PDF. إذا كانت الفاتورة صورة ممسوحة ضوئياً فستحتاج OCR خارجي أو إدخال يدوي.";
+      if (!text.trim()) warning = "لم يتم العثور على نص قابل للقراءة داخل PDF. إذا كانت الفاتورة صورة ممسوحة ضوئياً فستحتاج OCR أو إدخال يدوي.";
     } else {
-      extractionMethod = "image_ocr_manual";
-      warning = "ملفات الصور تحتاج OCR. لم يتم استخراج النص تلقائياً هنا؛ أدخل الأسطر يدوياً ثم اعتمدها.";
+      extractionMethod = "image_ocr";
+      try {
+        const { createWorker } = await import("tesseract.js");
+        const worker = await createWorker(["eng", "ara"], 1, {
+          // keep server-side default paths; no logger in server action
+        });
+        try {
+          const result = await worker.recognize(Buffer.from(bytes));
+          text = result.data.text || "";
+        } finally {
+          await worker.terminate();
+        }
+        if (!text.trim()) {
+          warning = "تمت محاولة OCR للصورة لكن لم يُستخرج نص واضح. راجع الصورة أو أدخل الأسطر يدوياً.";
+        }
+      } catch (error) {
+        console.error("Invoice OCR failed:", error instanceof Error ? error.message : "unknown error");
+        warning = "تعذر تشغيل OCR للصورة على الخادم. أدخل الأسطر يدوياً أو ارفع PDF نصي/CSV.";
+      }
     }
 
     const parsed = parseInvoiceText(text, name).map((row, index) => ({ ...row, line_no: index + 1, source_file_name: name }));
