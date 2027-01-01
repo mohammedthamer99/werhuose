@@ -85,7 +85,16 @@ export async function extractPdfText(bytes: Uint8Array): Promise<PdfExtractResul
     getDocument: (src: unknown) => { promise: Promise<PDFDocument> };
     GlobalWorkerOptions?: { workerSrc?: string };
   };
-  if (lib.GlobalWorkerOptions) lib.GlobalWorkerOptions.workerSrc = "";
+  // pdfjs v4 still validates workerSrc even when disableWorker is true in some runtimes.
+  if (lib.GlobalWorkerOptions) {
+    try {
+      const { createRequire } = await import("node:module");
+      lib.GlobalWorkerOptions.workerSrc = createRequire(import.meta.url)("pdfjs-dist/legacy/build/pdf.worker.mjs");
+    } catch {
+      // safe fallback for bundlers that resolve this as URL/string
+      lib.GlobalWorkerOptions.workerSrc = "pdfjs-dist/legacy/build/pdf.worker.mjs";
+    }
+  }
   const loadingTask = lib.getDocument({
     data: bytes,
     disableWorker: true,
