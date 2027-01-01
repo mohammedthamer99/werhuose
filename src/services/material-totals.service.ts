@@ -2,6 +2,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { getPalletItems } from "@/lib/pallet-items";
 import { normalizeArabic } from "@/lib/utils";
+import type { Company } from "@/types/domain";
+import { listCompanies } from "./companies.service";
 
 export type MaterialTotalRow = {
   key: string;
@@ -22,6 +24,12 @@ export type MaterialTotalsResult = {
     piece_quantity: number;
     total_quantity: number;
   };
+  companies: Company[];
+};
+
+export type MaterialTotalsFilters = {
+  q?: string;
+  companyId?: string | "all";
 };
 
 type Acc = {
@@ -46,6 +54,7 @@ function add(
   const batch = (rawBatch ?? "").trim();
   const qty = Number(quantity ?? 0);
   const safeQty = Number.isFinite(qty) ? qty : 0;
+  // Group by material + batch (depends on batch).
   const nameKey = normalizeArabic(name) || name.toLowerCase();
   const batchKey = normalizeArabic(batch) || batch.toLowerCase();
   const key = `${nameKey}||${batchKey}`;
@@ -75,23 +84,31 @@ function add(
   });
 }
 
-export async function getMaterialTotals(): Promise<MaterialTotalsResult> {
+export async function getMaterialTotals(
+  filters: MaterialTotalsFilters = {},
+): Promise<MaterialTotalsResult> {
   const supabase = await createAdminClient();
-  const [pallets, pieces] = await Promise.all([
-    fetchAllRows((from, to) =>
-      supabase
+  const q = normalizeArabic((filters.q ?? "").trim());
+  const companyId = filters.companyId && filters.companyId !== "all" ? filters.companyId : null;
+
+  const [pallets, pieces, companies] = await Promise.all([
+    fetchAllRows((from, to) => {
+      let query = supabase
         .from("pallets")
-        .select("item_name, batch_code, quantity, carton_packing, expiry_date, has_sticker, metadata")
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
-    fetchAllRows((from, to) =>
-      supabase
+        .select("item_name, batch_code, quantity, carton_packing, expiry_date, has_sticker, metadata, company_id")
+        .order("id", { ascending: true });
+      if (companyId) query = query.eq("company_id", companyId);
+      return query.range(from, to);
+    }),
+    fetchAllRows((from, to) => {
+      let query = supabase
         .from("pieces")
-        .select("item_name, batch_code, quantity")
-        .order("id", { ascending: true })
-        .range(from, to),
-    ),
+        .select("item_name, batch_code, quantity, company_id")
+        .order("id", { ascending: true });
+      if (companyId) query = query.eq("company_id", companyId);
+      return query.range(from, to);
+    }),
+    listCompanies(supabase),
   ]);
 
   const map = new Map<string, Acc>();
@@ -103,18 +120,25 @@ export async function getMaterialTotals(): Promise<MaterialTotalsResult> {
     add(map, piece.item_name, piece.batch_code, piece.quantity, "piece");
   }
 
-  const rows: MaterialTotalRow[] = Array.from(map.values())
-    .map((row) => ({
-      ...row,
-      total_quantity: row.pallet_quantity + row.piece_quantity,
-    }))
-    .sort((a, b) => {
-      const nameCmp = a.item_name.localeCompare(b.item_name, "ar");
-      if (nameCmp !== 0) return nameCmp;
-      const batchCmp = a.batch_code.localeCompare(b.batch_code, "en");
-      if (batchCmp !== 0) return batchCmp;
-      return b.total_quantity - a.total_quantity;
+  let rows: MaterialTotalRow[] = Array.from(map.values()).map((row) => ({
+    ...row,
+    total_quantity: row.pallet_quantity + row.piece_quantity,
+  }));
+
+  if (q) {
+    rows = rows.filter((row) => {
+      const hay = `${normalizeArabic(row.item_name)} ${normalizeArabic(row.batch_code)}`;
+      return hay.includes(q);
     });
+  }
+
+  rows.sort((a, b) => {
+    const batchCmp = a.batch_code.localeCompare(b.batch_code, "en", { numeric: true, sensitivity: "base" });
+    if (batchCmp !== 0) return batchCmp;
+    const nameCmp = a.item_name.localeCompare(b.item_name, "ar");
+    if (nameCmp !== 0) return nameCmp;
+    return b.total_quantity - a.total_quantity;
+  });
 
   const totals = rows.reduce(
     (acc, row) => {
@@ -127,5 +151,5 @@ export async function getMaterialTotals(): Promise<MaterialTotalsResult> {
     { materials: 0, pallet_quantity: 0, piece_quantity: 0, total_quantity: 0 },
   );
 
-  return { rows, totals };
+  return { rows, totals, companies };
 }
