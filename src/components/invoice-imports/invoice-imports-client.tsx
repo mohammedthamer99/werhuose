@@ -1,20 +1,24 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { FileUp, Search, CheckCircle2, AlertTriangle, Loader2, Trash2, Plus } from "lucide-react";
+import { FileUp, Search, CheckCircle2, AlertTriangle, Loader2, Trash2, Plus, Download, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { formatDateTime, formatNumber } from "@/lib/utils";
+import { downloadCsv } from "@/lib/download";
 import {
   commitInvoiceImportAction,
+  deleteInvoiceImportAction,
   parseInvoiceFilesAction,
   searchBatchAction,
   type UploadedInvoicePreview,
 } from "@/app/actions/invoice-imports";
 import type { BatchInventoryResult, GroupedInvoiceMaterial, InvoiceImport } from "@/services/invoice-imports.service";
+
+type GroupedRow = GroupedInvoiceMaterial & { storage_locations?: string[]; inventory_quantity?: number };
 
 type EditableRow = {
   material_name: string;
@@ -56,6 +60,12 @@ function statusLabel(status: InvoiceImport["status"]) {
   return "بانتظار المراجعة";
 }
 
+function escapeCsv(value: string | number | null | undefined) {
+  const s = String(value ?? "");
+  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
 export function InvoiceImportsClient({
   canCommit,
   initialImports,
@@ -63,7 +73,7 @@ export function InvoiceImportsClient({
 }: {
   canCommit: boolean;
   initialImports: InvoiceImport[];
-  initialGrouped: GroupedInvoiceMaterial[];
+  initialGrouped: GroupedRow[];
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -74,6 +84,7 @@ export function InvoiceImportsClient({
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchResult, setBatchResult] = useState<{ batch: string; inventory: BatchInventoryResult[]; grouped: GroupedInvoiceMaterial[] } | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   function onFilesPicked(list: FileList | null) {
     setFiles(Array.from(list ?? []));
@@ -96,6 +107,12 @@ export function InvoiceImportsClient({
 
   function removeRow(pIndex: number, rIndex: number) {
     updatePreview(pIndex, (p) => ({ ...p, rows: p.rows.filter((_, i) => i !== rIndex) }));
+  }
+
+  function clearSelectedFiles() {
+    setFiles([]);
+    setPreviews([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function handleParse() {
@@ -164,6 +181,20 @@ export function InvoiceImportsClient({
     });
   }
 
+  async function handleDeleteImport(id: string) {
+    if (!canCommit) return;
+    if (!confirm("حذف هذه الفاتورة من السجل؟ يمكنك رفعها من جديد بعد الحذف.")) return;
+    startTransition(async () => {
+      const res = await deleteInvoiceImportAction(id);
+      if (!res.ok) {
+        toast({ variant: "error", title: res.message || "تعذر الحذف" });
+        return;
+      }
+      toast({ variant: "success", title: res.message || "تم الحذف" });
+      router.refresh();
+    });
+  }
+
   async function handleBatchSearch(e: React.FormEvent) {
     e.preventDefault();
     const q = batchQuery.trim();
@@ -183,6 +214,19 @@ export function InvoiceImportsClient({
     }
   }
 
+  function exportExcel() {
+    const header = ["اسم المادة", "الباج", "الكمية الكلية", "مكان التخزين", "كمية المخزون الحالية"];
+    const lines = initialGrouped.map((row) => [
+      row.material_name,
+      row.batch_code,
+      row.invoice_quantity,
+      (row.storage_locations ?? []).join(" | "),
+      row.inventory_quantity ?? 0,
+    ]);
+    const csv = "\uFEFF" + [header, ...lines].map((r) => r.map(escapeCsv).join(",")).join("\n");
+    downloadCsv(`invoice-totals-${new Date().toISOString().slice(0, 10)}.csv`, csv);
+  }
+
   const totalPreviewRows = useMemo(() => previews.reduce((s, p) => s + p.rows.length, 0), [previews]);
 
   return (
@@ -190,20 +234,27 @@ export function InvoiceImportsClient({
       <Card className="p-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div className="space-y-2">
-            <label className="block text-sm font-semibold text-ink">رفع الفواتير (عدة ملفات)</label>
+            <label className="block text-sm font-semibold text-ink">رفع الفواتير (صور / PDF / CSV / TXT)</label>
             <input
+              ref={fileInputRef}
               type="file"
               multiple
-              accept=".pdf,.jpg,.jpeg,.png,.txt,.csv,image/*,application/pdf,text/plain,text/csv"
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.csv,.xlsx,image/*,application/pdf,text/plain,text/csv"
               onChange={(e) => onFilesPicked(e.target.files)}
               className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-2 file:font-semibold file:text-brand"
             />
-            <p className="text-[11px] text-muted">PDF النصي/CSV/TXT تُقرأ تلقائياً. الصور وPDF الممسوح تحتاج مراجعة أو إدخال يدوي. اعتماد الفاتورة لا يضيف كميات للمخزون.</p>
+            <p className="text-[11px] text-muted">يقبل الصور وملفات PDF وصيغ نصية (CSV/TXT). PDF النصي/CSV/TXT تُقرأ تلقائياً؛ الصور أو PDF الممسوح تحتاج مراجعة/إدخال يدوي. اعتماد الفاتورة لا يضيف كميات للمخزون.</p>
           </div>
-          <Button onClick={handleParse} disabled={isPending || files.length === 0}>
-            {isPending ? <Loader2 className="ml-2 size-4 animate-spin" /> : <FileUp className="ml-2 size-4" />}
-            استخراج البيانات
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={handleParse} disabled={isPending || files.length === 0}>
+              {isPending ? <Loader2 className="ml-2 size-4 animate-spin" /> : <FileUp className="ml-2 size-4" />}
+              استخراج البيانات
+            </Button>
+            <Button type="button" variant="secondary" onClick={clearSelectedFiles} disabled={isPending && files.length === 0}>
+              <RotateCcw className="ml-2 size-4" />
+              إعادة تعيين/رفع جديد
+            </Button>
+          </div>
         </div>
         {files.length > 0 && <p className="mt-2 text-xs text-muted">الملفات المختارة: {files.length}</p>}
       </Card>
@@ -322,18 +373,26 @@ export function InvoiceImportsClient({
         </Card>
 
         <Card className="p-4">
-          <h2 className="mb-3 text-sm font-bold text-ink">النتائج المجمعة (الفواتير المعتمدة)</h2>
-          <p className="mb-3 text-[11px] text-muted">التجميع حسب المادة + الباج. هذا سجل مراجعة فقط ولا يغيّر المخزون الفعلي.</p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-ink">النتائج المجمعة (الفواتير المعتمدة)</h2>
+              <p className="mt-1 text-[11px] text-muted">التجميع حسب المادة + الباج. هذا سجل مراجعة فقط ولا يغيّر المخزون الفعلي.</p>
+            </div>
+            <Button type="button" variant="secondary" size="sm" onClick={exportExcel} disabled={initialGrouped.length === 0}>
+              <Download className="ml-1 size-4" />
+              تصدير Excel
+            </Button>
+          </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-xs">
-              <thead><tr className="border-b border-line text-right text-muted"><th className="px-2 py-2">المادة</th><th className="px-2 py-2">الباج</th><th className="px-2 py-2">إجمالي كمية الفواتير</th><th className="px-2 py-2">المصدر</th></tr></thead>
+              <thead><tr className="border-b border-line text-right text-muted"><th className="px-2 py-2">اسم المادة</th><th className="px-2 py-2">الباج</th><th className="px-2 py-2">الكمية الكلية</th><th className="px-2 py-2">مكان التخزين</th></tr></thead>
               <tbody>
                 {initialGrouped.length === 0 ? <tr><td colSpan={4} className="px-2 py-6 text-center text-muted">لا توجد فواتير معتمدة بعد.</td></tr> : initialGrouped.map((row) => (
                   <tr key={row.key} className="border-b border-line/60">
                     <td className="px-2 py-2 font-medium text-ink">{row.material_name}</td>
                     <td className="px-2 py-2 font-mono" dir="ltr">{row.batch_code}</td>
                     <td className="px-2 py-2 font-bold text-brand">{formatNumber(row.invoice_quantity)}</td>
-                    <td className="px-2 py-2 text-muted">{row.source_files.length} ملف / {row.row_count} سطر</td>
+                    <td className="px-2 py-2 text-muted">{(row.storage_locations ?? []).length > 0 ? (row.storage_locations ?? []).join("، ") : "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -346,9 +405,9 @@ export function InvoiceImportsClient({
         <h2 className="mb-3 text-sm font-bold text-ink">سجل الفواتير المرفوعة</h2>
         <div className="overflow-x-auto">
           <table className="min-w-full text-xs">
-            <thead><tr className="border-b border-line text-right text-muted"><th className="px-2 py-2">الملف</th><th className="px-2 py-2">رقم الفاتورة</th><th className="px-2 py-2">الحالة</th><th className="px-2 py-2">الأسطر</th><th className="px-2 py-2">رفع بواسطة</th><th className="px-2 py-2">التاريخ</th></tr></thead>
+            <thead><tr className="border-b border-line text-right text-muted"><th className="px-2 py-2">الملف</th><th className="px-2 py-2">رقم الفاتورة</th><th className="px-2 py-2">الحالة</th><th className="px-2 py-2">الأسطر</th><th className="px-2 py-2">رفع بواسطة</th><th className="px-2 py-2">التاريخ</th><th className="px-2 py-2">إجراء</th></tr></thead>
             <tbody>
-              {initialImports.length === 0 ? <tr><td colSpan={6} className="px-2 py-6 text-center text-muted">لا يوجد سجل بعد.</td></tr> : initialImports.map((imp) => (
+              {initialImports.length === 0 ? <tr><td colSpan={7} className="px-2 py-6 text-center text-muted">لا يوجد سجل بعد.</td></tr> : initialImports.map((imp) => (
                 <tr key={imp.id} className="border-b border-line/60">
                   <td className="px-2 py-2 text-ink">{imp.file_name}</td>
                   <td className="px-2 py-2 font-mono" dir="ltr">{imp.invoice_number ?? "—"}</td>
@@ -356,6 +415,14 @@ export function InvoiceImportsClient({
                   <td className="px-2 py-2">{formatNumber(imp.row_count)}</td>
                   <td className="px-2 py-2">{imp.uploaded_by_name}</td>
                   <td className="px-2 py-2 text-muted">{formatDateTime(imp.created_at)}</td>
+                  <td className="px-2 py-2">
+                    {canCommit ? (
+                      <button type="button" onClick={() => handleDeleteImport(imp.id)} className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50">
+                        <Trash2 className="size-3.5" />
+                        حذف/إعادة رفع
+                      </button>
+                    ) : <span className="text-muted">—</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -8,9 +8,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatDbError } from "@/lib/utils";
 import type { ActionResult } from "@/types/domain";
 import {
+  deleteInvoiceImport,
   extractTextFromPdfBytes,
   findInventoryByBatch,
   getApprovedGroupedMaterials,
+  getApprovedGroupedMaterialsWithLocations,
   getInvoiceImportWithRows,
   groupInvoiceRows,
   listInvoiceImports,
@@ -19,7 +21,7 @@ import {
   parseInvoiceText,
   sha256Hex,
   type BatchInventoryResult,
-  type GroupedInvoiceMaterial,
+  type GroupedInvoiceMaterialWithLocations,
   type InvoiceImport,
   type ParsedInvoiceLine,
 } from "@/services/invoice-imports.service";
@@ -220,15 +222,32 @@ export async function commitInvoiceImportAction(input: unknown): Promise<ActionR
   }
 }
 
-export async function getInvoiceImportsAction(): Promise<ActionResult<{ imports: InvoiceImport[]; grouped: GroupedInvoiceMaterial[] }>> {
+export async function getInvoiceImportsAction(): Promise<ActionResult<{ imports: InvoiceImport[]; grouped: GroupedInvoiceMaterialWithLocations[] }>> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
   if (!hasPermission(user, "inventory.view")) return { ok: false, message: "ليس لديك صلاحية عرض البيانات" };
   try {
-    const [imports, grouped] = await Promise.all([listInvoiceImports(20), getApprovedGroupedMaterials()]);
+    const [imports, grouped] = await Promise.all([listInvoiceImports(30), getApprovedGroupedMaterialsWithLocations()]);
     return { ok: true, message: "ok", data: { imports, grouped } };
   } catch (error) {
     return { ok: false, message: formatDbError(error, "تعذر تحميل بيانات الفواتير") };
+  }
+}
+
+export async function deleteInvoiceImportAction(id: string): Promise<ActionResult> {
+  const user = await getActionUser();
+  if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
+  if (!hasPermission(user, "inventory.edit") && !hasPermission(user, "inventory.create")) {
+    return { ok: false, message: "ليس لديك صلاحية حذف الفاتورة" };
+  }
+  const parsed = z.string().uuid().safeParse(id);
+  if (!parsed.success) return { ok: false, message: "معرف غير صالح" };
+  try {
+    await deleteInvoiceImport(parsed.data);
+    revalidateInvoices();
+    return { ok: true, message: "تم حذف الفاتورة. يمكنك رفعها من جديد." };
+  } catch (error) {
+    return { ok: false, message: formatDbError(error, "تعذر حذف الفاتورة") };
   }
 }
 
@@ -246,14 +265,14 @@ export async function getInvoiceImportRowsAction(id: string): Promise<ActionResu
   }
 }
 
-export async function searchBatchAction(batchCode: string): Promise<ActionResult<{ batch: string; inventory: BatchInventoryResult[]; grouped: GroupedInvoiceMaterial[] }>> {
+export async function searchBatchAction(batchCode: string): Promise<ActionResult<{ batch: string; inventory: BatchInventoryResult[]; grouped: GroupedInvoiceMaterialWithLocations[] }>> {
   const user = await getActionUser();
   if (!user) return { ok: false, message: "انتهت الجلسة، أعد تسجيل الدخول" };
   if (!hasPermission(user, "inventory.view")) return { ok: false, message: "ليس لديك صلاحية البحث" };
   const batch = normalizeBatchCode(batchCode).slice(0, 100);
   if (!batch) return { ok: false, message: "أدخل رقم الباج" };
   try {
-    const [inventory, groupedAll] = await Promise.all([findInventoryByBatch(batch), getApprovedGroupedMaterials()]);
+    const [inventory, groupedAll] = await Promise.all([findInventoryByBatch(batch), getApprovedGroupedMaterialsWithLocations()]);
     const batchNorm = batch.trim().toLowerCase();
     const grouped = groupedAll.filter((r) => r.batch_code.trim().toLowerCase() === batchNorm);
     return { ok: true, message: "ok", data: { batch, inventory, grouped } };

@@ -121,6 +121,11 @@ export async function getInvoiceImportWithRows(id: string): Promise<InvoiceImpor
   return { ...(data as unknown as Omit<InvoiceImport, "row_count">), row_count: rowList.length, rows: rowList };
 }
 
+export type GroupedInvoiceMaterialWithLocations = import("../lib/invoice-imports-core.ts").GroupedInvoiceMaterial & {
+  storage_locations: string[];
+  inventory_quantity: number;
+};
+
 export async function getApprovedGroupedMaterials(): Promise<import("../lib/invoice-imports-core.ts").GroupedInvoiceMaterial[]> {
   const supabase = await getDb();
   const { data: imports, error: importsError } = await supabase
@@ -131,7 +136,7 @@ export async function getApprovedGroupedMaterials(): Promise<import("../lib/invo
   const ids = ((imports ?? []) as Array<{ id: string }>).map((r) => r.id);
   if (ids.length === 0) return [];
 
-    const rows = await fetchAllRows((from, to) => {
+  const rows = await fetchAllRows((from, to) => {
     const q = supabase
       .from("invoice_import_rows")
       .select("material_name, material_name_normalized, batch_code, quantity, source_file_name")
@@ -140,6 +145,36 @@ export async function getApprovedGroupedMaterials(): Promise<import("../lib/invo
     return q.range(from, to);
   });
   return groupInvoiceRows(rows as unknown as Array<Pick<InvoiceImportRow, "material_name" | "material_name_normalized" | "batch_code" | "quantity" | "source_file_name">>);
+}
+
+export async function getApprovedGroupedMaterialsWithLocations(): Promise<GroupedInvoiceMaterialWithLocations[]> {
+  const grouped = await getApprovedGroupedMaterials();
+  if (grouped.length === 0) return [];
+  // resolve inventory locations per batch (deduped by batch to limit queries)
+  const byBatch = new Map<string, { storage_locations: string[]; inventory_quantity: number }>();
+  const uniqueBatches = Array.from(new Set(grouped.map((g) => g.batch_code.trim()).filter(Boolean)));
+  for (const batch of uniqueBatches) {
+    const inv = await findInventoryByBatch(batch);
+    const locations = Array.from(new Set(inv.flatMap((r) => r.locations.map((l) => l.location_code))));
+    const inventoryQty = inv.reduce((s, r) => s + (Number(r.inventory_quantity) || 0), 0);
+    byBatch.set(batch.trim().toLowerCase(), { storage_locations: locations, inventory_quantity: inventoryQty });
+  }
+  return grouped.map((g) => {
+    const found = byBatch.get(g.batch_code.trim().toLowerCase());
+    return {
+      ...g,
+      storage_locations: found?.storage_locations ?? [],
+      inventory_quantity: found?.inventory_quantity ?? 0,
+    };
+  });
+}
+
+export async function deleteInvoiceImport(id: string): Promise<void> {
+  const supabase = await getDb();
+  const { error: rowsError } = await (supabase.from("invoice_import_rows") as unknown as { delete: () => { eq: (k:string,v:string)=>Promise<{error:{message?:string}|null}> } }).delete().eq("import_id", id);
+  if (rowsError) throw rowsError;
+  const { error } = await (supabase.from("invoice_imports") as unknown as { delete: () => { eq: (k:string,v:string)=>Promise<{error:{message?:string}|null}> } }).delete().eq("id", id);
+  if (error) throw error;
 }
 
 export async function findInventoryByBatch(batchCode: string): Promise<import("../lib/invoice-imports-core.ts").BatchInventoryResult[]> {
